@@ -1,0 +1,6 @@
+Fix: Library navigation, palette persistence, and index migration
+
+- Fix "+ New notebook" not opening the canvas after creation
+- Fix per-tool palette colors being wiped by "Reset all settings"
+- Fix missing notebooks by migrating library.json to the new Documents folder
+- Update CHANGELOG for v0.5.5

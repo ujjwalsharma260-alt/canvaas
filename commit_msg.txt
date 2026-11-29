@@ -1,0 +1,4 @@
+Fix three bugs:
+1) New notebook opens in canvas
+2) Notes persist after library navigation
+3) Palette colors persist

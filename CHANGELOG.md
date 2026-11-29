@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.5.5
+
+### Fixed
+- **"Add notebooks" vs "New notebook" behavior** - `LibraryNew_Click` ("+ New notebook") now properly opens the new notebook in the canvas and hides the library. `AddNotebooks_Click` properly stays in the library view after adding files.
+- **Palette color customization persistence** - `ResetAllSettings_Click` no longer wipes your custom per-tool color palettes (Pen, Marker, Fountain pen). Custom colors now correctly persist after a settings reset.
+- **Library index migration** - Added automatic migration of `library.json` from the old AppData location to the new Documents\Canvaas location, ensuring your notebooks appear in the library after the root folder move.
+
 ## v0.5.4
 
 ### Added
