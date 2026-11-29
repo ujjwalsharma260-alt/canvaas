@@ -1188,7 +1188,9 @@
         </Popup>
 
         <!-- ===== In-app library / bookshelf ===== -->
-        <Grid x:Name="LibraryView" Grid.Row="2" Background="White" Panel.ZIndex="600" Visibility="Collapsed">
+        <Grid x:Name="LibraryView" Grid.Row="2" Background="White" Panel.ZIndex="600" Visibility="Collapsed" AllowDrop="True"
+              Drop="LibraryView_Drop" DragOver="LibraryView_DragOver"
+              PreviewDragEnter="LibraryView_PreviewDragEnter">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="200"/>
                 <ColumnDefinition Width="*"/>
@@ -1223,16 +1225,20 @@
                         <Button x:Name="AppMenuButton" Content="&#xE700;" Style="{StaticResource TopIconButton}" ToolTip="Menu" Click="MenuButton_Click"/>
                     <Button x:Name="LibraryNewButton" Content="+ New notebook" Padding="12,6" Margin="0,0,12,0"
                                 Click="LibraryNew_Click"/>
+                        <Button x:Name="LibraryAddButton" Content="+ Add notebooks…" Padding="12,6" Margin="0,0,12,0"
+                                Click="AddNotebooks_Click" ToolTip="Bring .canvaas files from your computer into the library"/>
                         <Button x:Name="LibraryColorButton" Content="Background colour" Padding="10,6" Margin="0,0,12,0"
                                 DockPanel.Dock="Right" Click="LibraryColorPick_Click" HorizontalAlignment="Right"/>
+                        <Button x:Name="LibraryTrashButton" Content="Trash" Padding="10,6" Margin="0,0,12,0"
+                                DockPanel.Dock="Right" Click="Trash_Click" HorizontalAlignment="Right"
+                                ToolTip="Notebooks you deleted. You can restore them from here."/>
                         <Button x:Name="LibrarySettingsButton" Content="⚙ Settings" Padding="10,6" Margin="0,0,12,0"
                                 DockPanel.Dock="Right" Click="LibrarySettings_Click" HorizontalAlignment="Right"/>
                         <TextBlock Text="My notebooks" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     </DockPanel>
                 </Border>
                 <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="16">
-                    <ItemsControl x:Name="LibraryList">
-                        <ItemsControl.ItemsPanel>
+                    <ItemsControl x:Name="LibraryList">                        <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <WrapPanel/>
                             </ItemsPanelTemplate>

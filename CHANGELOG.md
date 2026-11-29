@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.5.4
+
+### Added
+- **Reliable autosave into notebook file** - `DispatcherTimer` ~2 s after last change, plus repurposed 45 s timer to save the real file when `_currentPath != null`; `SaveToFile(path, bool announce)`; "Saving… / Saved ✓" indicator in top toolbar.
+- **Library root moved to `Documents\Canvaas`** - one-time migration from `%APPDATA%\Canvaas\Library`; entries store relative `FileName`, so only the root changes; files visible in Explorer.
+- **`+ Add notebooks…` button** - multi-select file picker + drag-and-drop (`AllowDrop` on `LibraryView`); copies `.canvaas` files into the library; originals in Downloads untouched; validates zip/manifest; generates thumbnails; reports skipped files.
+- **New notebook from library creates real file immediately** - no phantom cards; `.canvaas` file created on disk right away.
+- **Auto-save on Back, opening Settings, and closing the window** - silent save + toast notification; `Ctrl+S` forces a save.
+- **Trash folder** - notebooks moved to `Documents\Canvaas\Trash`; restoreable; name collision handling.
+- **Rolling backup on open** - keeps 3 previous versions of the library; backup taken at startup.
+- **One-time tidy on library startup** - drops index entries with no file on disk; moves empty notebooks (0 strokes, manifest only) to Trash.
+- **Right-click → Move to shelf stays** - full shelf-move context menu preserved.
+
+### Changed
+- `BackToLibrary_Click` always saves when `_currentPath != null`; does **not** null `_currentPath` on save failure; regenerates thumbnail; toasts "Saved".
+- `Window_Closing` saves current notebook silently on close; no longer cleans up autosave recovery copy.
+- `ConfirmDiscardChanges` auto-saves current notebook before discarding (silent).
+- Library index now includes `Trash` folder path; `_trashRoot` field added.
+- `_libraryRoot` moved from `%APPDATA%\Canvaas\Library` to `Documents\Canvaas`.
+
+### Fixed
+- **Data loss prevention**: autosave now writes directly to the notebook file instead of hiding work in a recovery copy; `BackToLibrary_Click` no longer silently discards work; `Window_Closing` saves on close.
+- Library view now has `VerticalScrollBarVisibility="Auto"` for many notebooks.
+- New notebook from library no longer auto-opens the canvas.
+
 ## v0.5.3
 
 ### Added

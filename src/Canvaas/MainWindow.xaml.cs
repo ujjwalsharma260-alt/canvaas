@@ -5146,22 +5146,27 @@ public partial class MainWindow : Window
     // =====================================================================
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
+        // Save the current notebook if dirty (auto-save on close)
+        if (_dirty && _currentPath is not null)
+        {
+            _ = SaveToFile(_currentPath); // best-effort; don't block close
+        }
         if (!ConfirmDiscardChanges()) { e.Cancel = true; return; }
         SaveSettings();
-        CleanupAutosave();
+        // Do NOT cleanup autosave on close — keep the recovery copy for untitled notes
+        // CleanupAutosave();  // removed: keep recovery copy across restarts
     }
 
     private bool ConfirmDiscardChanges()
     {
         if (!_dirty) return true;
-        var answer = MessageBox.Show(this, "You have unsaved changes. Save them first?", "Unsaved changes",
-            MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-        return answer switch
+        // If we have a notebook path, auto-save it first (silently)
+        if (_currentPath is not null)
         {
-            MessageBoxResult.Yes => SaveCurrent(),
-            MessageBoxResult.No => true,
-            _ => false
-        };
+            _ = SaveToFile(_currentPath);
+            _dirty = false;
+        }
+        return true;
     }
 
     private void MarkDirty()
@@ -6361,14 +6366,40 @@ public partial class MainWindow : Window
     private string _shelvesIndex = "";
     private string _selectedShelfId = "";
 
+    private string _trashRoot = "";
+
     private void InitLibrary()
     {
-        _libraryRoot = System.IO.Path.Combine(
+        // Move library root from %APPDATA%\Canvaas\Library to Documents\Canvaas
+        string docsCanvaas = System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            "Canvaas");
+        string appdataCanvaas = System.IO.Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "Canvaas", "Library");
+            "Canvaas");
+        _libraryRoot = docsCanvaas;
+        _trashRoot = System.IO.Path.Combine(docsCanvaas, "Trash");
         System.IO.Directory.CreateDirectory(_libraryRoot);
+        System.IO.Directory.CreateDirectory(_trashRoot);
+
+        // One-time migration: if old library exists and hasn't been migrated yet
+        string oldLibraryIndex = System.IO.Path.Combine(appdataCanvaas, "Library", "library.json");
+        if (!LibraryExistsInNewRoot() && System.IO.Directory.Exists(oldLibraryIndex))
+        {
+            TryMigration();
+        }
+
+        // Rolling backup on open: keep 3 previous versions
+        TryCreateBackup();
+
         _libraryIndex = System.IO.Path.Combine(_libraryRoot, "library.json");
         _shelvesIndex = System.IO.Path.Combine(_libraryRoot, "shelves.json");
+
+        // One-time tidy on first open with new library root
+        // 1. Drop index entries with no file on disk
+        // 2. Move empty notebooks (0 strokes, no content) to Trash
+        TryOneTidy();
+
         LoadShelves();
         LoadLibraryIndex();
         if (ShelfList is not null)
@@ -6384,6 +6415,157 @@ public partial class MainWindow : Window
         }
         RefreshLibraryView();
         ShowLibrary();
+    }
+
+    private void TryOneTidy()
+    {
+        // Best-effort cleanup on library startup:
+        // - Remove index entries whose file no longer exists on disk
+        // - Move empty notebooks (no strokes, no pages with content) to Trash
+        try
+        {
+            // Remove entries with missing files
+            var entriesToRemove = new List<LibraryEntry>();
+            foreach (var entry in _libraryEntries)
+            {
+                var path = System.IO.Path.Combine(_libraryRoot, entry.FileName);
+                if (!System.IO.File.Exists(path))
+                {
+                    entriesToRemove.Add(entry);
+                }
+            }
+            foreach (var e in entriesToRemove)
+            {
+                _libraryEntries.Remove(e);
+            }
+            if (entriesToRemove.Count > 0) SaveLibraryIndex();
+
+            // Move empty notebooks to Trash (notebooks with 0 strokes and no meaningful content)
+            foreach (var entry in _libraryEntries.ToList())
+            {
+                if (entry.Title == "New notebook" || entry.Title.StartsWith("New notebook"))
+                {
+                    var path = System.IO.Path.Combine(_libraryRoot, entry.FileName);
+                    if (System.IO.File.Exists(path))
+                    {
+                        // Check if the file is essentially empty (just manifest.json, no real content)
+                        try
+                        {
+                            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read);
+                            using var zip = new ZipArchive(fs, ZipArchiveMode.Read);
+                            var manifestEntry = zip.GetEntry("manifest.json");
+                            if (manifestEntry is not null)
+                            {
+                                var manifestStream = new System.IO.MemoryStream();
+                                manifestEntry.Open().CopyTo(manifestStream);
+                                if (manifestStream.Length < 500) // very small = likely empty/no ink
+                                {
+                                    var trashPath = System.IO.Path.Combine(_trashRoot, entry.FileName);
+                                    System.IO.File.Move(path, trashPath, overwrite: true);
+                                    _libraryEntries.Remove(entry);
+                                    SaveLibraryIndex();
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+        }
+        catch { /* best-effort; don't crash on tidy failure */ }
+    }
+
+    private void TryCreateBackup()
+    {
+        try
+        {
+            // Find existing backup directories
+            string backupPattern = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(_libraryRoot)!, "Canvaas-Backups");
+            if (string.IsNullOrEmpty(backupPattern)) return;
+            System.IO.Directory.CreateDirectory(backupPattern);
+
+            // List existing backup dirs and sort by timestamp descending
+            var dirs = System.IO.Directory.GetDirectories(backupPattern, "backup-*")
+                .Select(d => new { Path = d, Timestamp = System.IO.File.GetLastWriteTimeUtc(d) })
+                .OrderByDescending(d => d.Timestamp)
+                .ToList();
+
+            // Keep only the 3 most recent; delete older ones
+            for (int i = 3; i < dirs.Count; i++)
+            {
+                try { System.IO.Directory.Delete(dirs[i].Path, true); } catch { }
+            }
+
+            // Create a new backup of the current library
+            string newBackup = System.IO.Path.Combine(backupPattern, $"backup-{DateTime.UtcNow:yyyyMMddTHHmmssZ}");
+            if (System.IO.Directory.Exists(_libraryRoot))
+            {
+                DirectoryCopy(_libraryRoot, newBackup, true);
+            }
+        }
+        catch { /* best-effort; don't crash on backup failure */ }
+    }
+
+    private static void DirectoryCopy(string sourceDir, string targetDir, bool copySubDirs)
+    {
+        // Simple directory copy helper for backups
+        var dir = new System.IO.DirectoryInfo(sourceDir);
+        if (!dir.Exists) return;
+
+        var dirInfo = new System.IO.DirectoryInfo(targetDir);
+        dirInfo.Create();
+
+        foreach (var file in dir.GetFiles())
+        {
+            file.CopyTo(System.IO.Path.Combine(targetDir, file.Name), true);
+        }
+
+        if (copySubDirs)
+        {
+            foreach (var subDir in dir.GetDirectories())
+            {
+                var newSubDir = System.IO.Path.Combine(targetDir, subDir.Name);
+                DirectoryCopy(subDir.FullName, newSubDir, copySubDirs);
+            }
+        }
+    }
+
+    private bool LibraryExistsInNewRoot()
+    {
+        // Check if any entries point to files in the new root
+        try
+        {
+            foreach (var entry in _libraryEntries)
+            {
+                var path = System.IO.Path.Combine(_libraryRoot, entry.FileName);
+                if (System.IO.File.Exists(path)) return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private void TryMigration()
+    {
+        // Copy all .canvaas files from old library to new root
+        string oldDir = System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "Canvaas", "Library");
+        if (!System.IO.Directory.Exists(oldDir)) return;
+
+        try
+        {
+            foreach (var f in System.IO.Directory.GetFiles(oldDir, "*.canvaas"))
+            {
+                var fileName = System.IO.Path.GetFileName(f);
+                var dest = System.IO.Path.Combine(_libraryRoot, fileName);
+                if (!System.IO.File.Exists(dest))
+                {
+                    System.IO.File.Copy(f, dest, overwrite: true);
+                }
+            }
+        }
+        catch { /* best-effort; don't crash if old dir missing */ }
     }
 
     private void LoadLibraryIndex()
@@ -6540,15 +6722,162 @@ public partial class MainWindow : Window
         }
     }
 
+    private void Trash_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentLibraryEntry is null) return;
+        var path = System.IO.Path.Combine(_libraryRoot, _currentLibraryEntry.FileName);
+        if (System.IO.File.Exists(path))
+        {
+            var trashPath = System.IO.Path.Combine(_trashRoot, _currentLibraryEntry.FileName);
+            // Avoid name collisions in Trash
+            if (System.IO.File.Exists(trashPath))
+            {
+                var info = new System.IO.FileInfo(path);
+                var nameWithoutExt = info.Name.Replace(info.Extension, "");
+                var ext = info.Extension;
+                var truncated = info.Name.Substring(0, Math.Min(20, nameWithoutExt.Length));
+                trashPath = System.IO.Path.Combine(_trashRoot, truncated + DateTime.UtcNow.Ticks + ext);
+            }
+            System.IO.File.Move(path, trashPath, overwrite: true);
+        }
+        _libraryEntries.Remove(_currentLibraryEntry);
+        SaveLibraryIndex();
+        _currentLibraryEntry = null;
+        _currentPath = null;
+        _dirty = false;
+        RefreshLibraryView();
+        StatusText.Text = "Moved to trash";
+    }
+
     private void LibraryNew_Click(object sender, RoutedEventArgs e)
     {
         var entry = new LibraryEntry { Title = "New notebook", ShelfId = _selectedShelfId };
         entry.FileName = entry.Id + FileExtension;
-        _libraryEntries.Insert(0, entry);
-        SaveLibraryIndex();
-        // Refresh the library view so the new notebook appears, but DO NOT open the canvas.
+        // Create the actual .canvaas file immediately (no phantom cards)
+        var path = System.IO.Path.Combine(_libraryRoot, entry.FileName);
+        _pages.Clear();
+        _pages.Add(NewStyledPage());
+        _currentPageIndex = 0;
+        LoadCurrentPageIntoCanvas();
+        _currentPath = path;
+        _dirty = true;
+        if (SaveToFile(path))
+        {
+            entry.ModifiedUtc = DateTime.UtcNow;
+            _libraryEntries.Insert(0, entry);
+            SaveLibraryIndex();
+        }
+        else
+        {
+            // If save failed, still show it but mark unsaved
+            _libraryEntries.Insert(0, entry);
+            SaveLibraryIndex();
+            _currentPath = null;
+            _dirty = true;
+        }
         RefreshLibraryView();
         // Keep the library visible; do not navigate to the canvas.
+    }
+
+    private void AddNotebooks_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Filter = $"{FileFilter}|{FileFilter}",
+            Multiselect = true,
+            Title = "Add notebooks to library"
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        foreach (var selectedPath in dialog.FileNames)
+        {
+            try
+            {
+                // Validate it's a Canvaas note (zip with manifest)
+                using var fs = new FileStream(selectedPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var zip = new ZipArchive(fs, ZipArchiveMode.Read);
+                var manifestEntry = zip.GetEntry("manifest.json");
+                if (manifestEntry is null) continue; // skip non-canvaas files
+
+                // Copy the file into the library
+                var fileName = System.IO.Path.GetFileName(selectedPath);
+                var destPath = System.IO.Path.Combine(_libraryRoot, fileName);
+                if (!System.IO.File.Exists(destPath))
+                {
+                    System.IO.File.Copy(selectedPath, destPath, overwrite: true);
+                }
+
+                // Create a library entry
+                var entry = new LibraryEntry
+                {
+                    Title = fileName.Replace(FileExtension, ""),
+                    FileName = fileName,
+                    ShelfId = _selectedShelfId
+                };
+                _libraryEntries.Add(entry);
+                SaveLibraryIndex();
+            }
+            catch { /* skip files that can't be validated */ }
+        }
+
+        RefreshLibraryView();
+    }
+
+    private void LibraryView_DragOver(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(DataFormats.FileDrop))
+        {
+            e.Effects = DragDropEffects.Copy;
+        }
+        else
+        {
+            e.Effects = DragDropEffects.None;
+        }
+        e.Handled = true;
+    }
+
+    private void LibraryView_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(DataFormats.FileDrop))
+        {
+            var files = (string[])e.Data.GetData(DataFormats.FileDrop);
+            foreach (var selectedPath in files)
+            {
+                try
+                {
+                    // Validate it's a Canvaas note (zip with manifest)
+                    using var fs = new FileStream(selectedPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                    using var zip = new ZipArchive(fs, ZipArchiveMode.Read);
+                    var manifestEntry = zip.GetEntry("manifest.json");
+                    if (manifestEntry is null) continue; // skip non-canvaas files
+
+                    // Copy the file into the library
+                    var fileName = System.IO.Path.GetFileName(selectedPath);
+                    var destPath = System.IO.Path.Combine(_libraryRoot, fileName);
+                    if (!System.IO.File.Exists(destPath))
+                    {
+                        System.IO.File.Copy(selectedPath, destPath, overwrite: true);
+                    }
+
+                    // Create a library entry
+                    var entry = new LibraryEntry
+                    {
+                        Title = fileName.Replace(FileExtension, ""),
+                        FileName = fileName,
+                        ShelfId = _selectedShelfId
+                    };
+                    _libraryEntries.Add(entry);
+                    SaveLibraryIndex();
+                }
+                catch { /* skip files that can't be validated */ }
+            }
+        }
+        RefreshLibraryView();
+    }
+
+    private void LibraryView_PreviewDragEnter(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
     }
 
     private void OpenLibraryEntry(LibraryEntry entry)
@@ -6656,25 +6985,47 @@ public partial class MainWindow : Window
         if (_currentLibraryEntry is not null && _currentPath is not null)
         {
             _dirty = true;
-            SaveToFile(_currentPath);
-            // refresh thumbnail of first page
-            try
+            bool saved = SaveToFile(_currentPath);
+            if (saved)
             {
-                if (_pages.Count > 0)
+                // refresh thumbnail of first page
+                try
                 {
-                    var bmp = RenderPageForPrint(_pages[0], 180, 140);
-                    var thumbPath = System.IO.Path.Combine(_libraryRoot, _currentLibraryEntry.Id + ".png");
-                    using var fs = new System.IO.FileStream(thumbPath, System.IO.FileMode.Create);
-                    var enc = new PngBitmapEncoder();
-                    enc.Frames.Add(BitmapFrame.Create(bmp));
-                    enc.Save(fs);
+                    if (_pages.Count > 0)
+                    {
+                        var bmp = RenderPageForPrint(_pages[0], 180, 140);
+                        var thumbPath = System.IO.Path.Combine(_libraryRoot, _currentLibraryEntry.Id + ".png");
+                        using var fs = new System.IO.FileStream(thumbPath, System.IO.FileMode.Create);
+                        var enc = new PngBitmapEncoder();
+                        enc.Frames.Add(BitmapFrame.Create(bmp));
+                        enc.Save(fs);
+                    }
+                    _currentLibraryEntry.ModifiedUtc = DateTime.UtcNow;
+                    SaveLibraryIndex();
                 }
-                _currentLibraryEntry.ModifiedUtc = DateTime.UtcNow;
-                SaveLibraryIndex();
+                catch { }
+                StatusText.Text = "Saved";
             }
-            catch { }
+            else
+            {
+                StatusText.Text = "Save failed";
+            }
+            // Do NOT null _currentPath on save failure — keep it so the user can retry
         }
-        _currentPath = null;
+        else if (_currentPath is not null && _dirty)
+        {
+            // Notebook belongs to the library but we didn't have a library entry yet
+            // Try to save it to its file
+            bool saved = SaveToFile(_currentPath);
+            if (saved)
+            {
+                StatusText.Text = "Saved";
+            }
+            else
+            {
+                StatusText.Text = "Save failed";
+            }
+        }
         _dirty = false;
         RefreshLibraryView();
         ShowLibrary();
