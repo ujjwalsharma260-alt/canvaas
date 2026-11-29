@@ -978,13 +978,8 @@ public partial class MainWindow : Window
         CurrentPage.PatternDotSize = 1.2;
         _canvasBackgroundColor = "#FFFFFF";
         _backgroundColors = new ObservableCollection<string> { "#FFFFFF" };
-        _paletteColors = new ObservableCollection<string> { "#000000", "#E53935", "#1E88E5", "#43A047" };
-        _penColors = new ObservableCollection<string>(DefaultToolColors);
-        _markerColors = new ObservableCollection<string>(DefaultToolColors);
-        _calligraphyColors = new ObservableCollection<string>(DefaultToolColors);
-        _penToolColor = Colors.Black;
-        _highlighterToolColor = Color.FromRgb(255, 235, 0);
-        _calligraphyToolColor = Colors.Black;
+        // Per-tool palettes: load custom colours from settings if available,
+        // otherwise keep the defaults supplied by the field initializers (lines 277-279).
         RefreshShortcutUI();
         SyncSettingsUI();
         PopulateToolColorGrid();
@@ -6551,10 +6546,19 @@ public partial class MainWindow : Window
         string oldDir = System.IO.Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "Canvaas", "Library");
+        string oldIndex = System.IO.Path.Combine(oldDir, "library.json");
+        string newIndex = System.IO.Path.Combine(_libraryRoot, "library.json");
         if (!System.IO.Directory.Exists(oldDir)) return;
 
         try
         {
+            // Migrate the library index if it exists and the new one doesn't
+            if (System.IO.File.Exists(oldIndex) && !System.IO.File.Exists(newIndex))
+            {
+                System.IO.File.Copy(oldIndex, newIndex, overwrite: true);
+            }
+
+            // Copy .canvaas files
             foreach (var f in System.IO.Directory.GetFiles(oldDir, "*.canvaas"))
             {
                 var fileName = System.IO.Path.GetFileName(f);
@@ -6766,6 +6770,9 @@ public partial class MainWindow : Window
             entry.ModifiedUtc = DateTime.UtcNow;
             _libraryEntries.Insert(0, entry);
             SaveLibraryIndex();
+            _currentLibraryEntry = entry;
+            HideLibrary();
+            UpdateTitle();
         }
         else
         {
@@ -6775,8 +6782,6 @@ public partial class MainWindow : Window
             _currentPath = null;
             _dirty = true;
         }
-        RefreshLibraryView();
-        // Keep the library visible; do not navigate to the canvas.
     }
 
     private void AddNotebooks_Click(object sender, RoutedEventArgs e)
