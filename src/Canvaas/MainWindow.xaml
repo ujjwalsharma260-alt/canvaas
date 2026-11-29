@@ -186,7 +186,7 @@
             <Setter Property="Margin" Value="2"/>
         </Style>
 
-        <Style x:Key="CustomTextBox" TargetType="TextBox" BasedOn="{StaticResource CustomTextBox}">
+        <Style x:Key="CustomTextBox" TargetType="TextBox">
             <Setter Property="Background" Value="White"/>
             <Setter Property="BorderBrush" Value="{StaticResource Neutral20}"/>
             <Setter Property="Foreground" Value="{StaticResource Neutral40}"/>
