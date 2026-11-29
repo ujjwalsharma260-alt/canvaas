@@ -1,377 +1,374 @@
-<!-- ======================================================================
-     Canvaas – Calm Focus Design System
-     Purpose: Clean, modern, distraction‑free UI for note‑taking.
-     Philosophy: Subtle contrasts, ample breathing room, soft focus.
-     ---------------------------------------------------------------------- -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:System="clr-namespace:System;assembly=mscorlib">
 
-<!-- ======================================================================
-     1. COLOR PALETTE – "Calm Focus"
-     ---------------------------------------------------------------------- -->
-<!-- Base neutrals – warm off‑whites and soft charcoals so the eye doesn’t snap. -->
-<Color x:Key="Neutral00">#FAFAFA</Color>   <!-- paper / lightest bg -->
-<Color x:Key="Neutral05">#F5F5F0</Color>   <!-- card / toolbar -->
-<Color x:Key="Neutral10">#E8E8E0</Color>   <!-- divider / subtle border -->
-<Color x:Key="Neutral20">#D0D0D0</Color>   <!-- disabled / muted -->
-<Color x:Key="Neutral30">#787878</Color>   <!-- secondary text -->
-<Color x:Key="Neutral40">#212121</Color>   <!-- primary text (almost black, easy on eyes) -->
-<Color x:Key="Neutral95">#111111</Color>   <!-- ink / stroke default -->
+    <!-- ======================================================================
+         Canvaas – Calm Focus Design System
+         Purpose: Clean, modern, distraction-free UI for note-taking.
+         Philosophy: Subtle contrasts, ample breathing room, soft focus.
+         ====================================================================== -->
 
-<!-- Soft accent – a desaturated blue that calms rather than stimulates. -->
-<Color x:Key="AccentSoftBlue">#4A90E2</Color>
-<Color x:Key="AccentSoftBlueHover">#5BA0F2</Color>
-<Color x:Key="AccentSoftBluePressed">#3A80D2</Color>
+    <!-- ======================================================================
+         1. COLOR PALETTE – "Calm Focus"
+         ====================================================================== -->
+    <!-- Base neutrals – warm off-whites and soft charcoals so the eye doesn't snap. -->
+    <Color x:Key="Neutral00">#FAFAFA</Color>   <!-- paper / lightest bg -->
+    <Color x:Key="Neutral05">#F5F5F0</Color>   <!-- card / toolbar -->
+    <Color x:Key="Neutral10">#E8E8E0</Color>   <!-- divider / subtle border -->
+    <Color x:Key="Neutral20">#D0D0D0</Color>   <!-- disabled / muted -->
+    <Color x:Key="Neutral30">#787878</Color>   <!-- secondary text -->
+    <Color x:Key="Neutral40">#212121</Color>   <!-- primary text (almost black, easy on eyes) -->
+    <Color x:Key="Neutral95">#111111</Color>   <!-- ink / stroke default -->
 
-<!-- Muted accent – very low‑opacity for underlines, hints. -->
-<Color x:Key="AccentMuted">#7AA0D0</Color>
+    <!-- Soft accent – a desaturated blue that calms rather than stimulates. -->
+    <Color x:Key="AccentSoftBlue">#4A90E2</Color>
+    <Color x:Key="AccentSoftBlueHover">#5BA0F2</Color>
+    <Color x:Key="AccentSoftBluePressed">#3A80D2</Color>
 
-<!-- Error / warning – desaturated, not alarming. -->
-<Color x:Key="AccentDesaturatedRed">#C45A5A</Color>
+    <!-- Muted accent – very low-opacity for underlines, hints. -->
+    <Color x:Key="AccentMuted">#7AA0D0</Color>
 
-<!-- ======================================================================
-     2. TYPOGRAPHY – System‑friendent, scale‑aware
-     ---------------------------------------------------------------------- -->
-<!-- Font families – prefer system defaults for readability and performance. -->
-<System:String x:Key="FontFamilySans">Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft JhengHei", "Microsoft YaHei", "Noto Sans", Roboto, "Helvetica Neue", sans-serif</System:String>
+    <!-- Error / warning – desaturated, not alarming. -->
+    <Color x:Key="AccentDesaturatedRed">#C45A5A</Color>
 
-<System:String x:Key="FontFamilyMono">Consolas, "Monaco", "Andale Mono", "Ubuntu Mono", monospace</System:String>
+    <!-- ======================================================================
+         2. TYPOGRAPHY – System-friendly, scale-aware
+         ====================================================================== -->
+    <!-- Font families – prefer system defaults for readability and performance. -->
+    <System:String x:Key="FontFamilySans">Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft JhengHei", "Microsoft YaHei", "Noto Sans", Roboto, "Helvetica Neue", sans-serif</System:String>
 
-<!-- Text styles – modular scale (ratio 1.25) for calm hierarchy. -->
-<Style x:Key="TextBlockBody" TargetType="TextBlock">
-    <Setter Property="FontFamily" Value="{StaticResource FontFamilySans}"/>
-    <Setter Property="FontSize" Value="14"/>
-    <Setter Property="FontWeight" Value="Normal"/>
-    <Setter Property="Foreground" Value="{StaticResource Neutral40}"/>
-    <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
-    <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
-</Style>
+    <System:String x:Key="FontFamilyMono">Consolas, "Monaco", "Andale Mono", "Ubuntu Mono", monospace</System:String>
 
-<Style x:Key="TextBlockCaption" TargetType="TextBlock">
-    <Setter Property="FontFamily" Value="{StaticResource FontFamilySans}"/>
-    <Setter Property="FontSize" Value="12"/>
-    <Setter Property="FontWeight" Value="Normal"/>
-    <Setter Property="Foreground" Value="{StaticResource Neutral30}"/>
-    <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
-    <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
-</Style>
+    <!-- Text styles – modular scale (ratio 1.25) for calm hierarchy. -->
+    <Style x:Key="TextBlockBody" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontFamilySans}"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="Foreground" Value="{StaticResource Neutral40}"/>
+        <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
+        <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
+    </Style>
 
-<Style x:Key="TextBlockSubheading" TargetType="TextBlock">
-    <Setter Property="FontFamily" Value="{StaticResource FontFamilySans}"/>
-    <Setter Property="FontSize" Value="16"/>
-    <Setter Property="FontWeight">SemiBold</Setter>
-    <Setter Property="Foreground" Value="{StaticResource Neutral40}"/>
-    <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
-    <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
-</Style>
+    <Style x:Key="TextBlockCaption" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontFamilySans}"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="Foreground" Value="{StaticResource Neutral30}"/>
+        <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
+        <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
+    </Style>
 
-<Style x:Key="TextBlockHeading" TargetType="TextBlock">
-    <Setter Property="FontFamily" Value="{StaticResource FontFamilySans}"/>
-    <Setter Property="FontSize" Value="20"/>
-    <Setter Property="FontWeight">SemiBold</Setter>
-    <Setter Property="Foreground" Value="{StaticResource Neutral40}"/>
-    <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
-    <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
-</Style>
+    <Style x:Key="TextBlockSubheading" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontFamilySans}"/>
+        <Setter Property="FontSize" Value="16"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{StaticResource Neutral40}"/>
+        <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
+        <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
+    </Style>
 
-<!-- Button text – inherit foreground from parent or use primary text. -->
-<Style x:Key="ButtonTextStyle" TargetType="TextBlock">
-    <Setter Property="FontFamily" Value="{StaticResource FontFamilySans}"/>
-    <Setter Property="FontSize" Value="13"/>
-    <Setter Property="FontWeight">Medium</Setter>
-    <Setter Property="Foreground" Value="{StaticResource Neutral40}"/>
-    <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
-    <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
-</Style>
+    <Style x:Key="TextBlockHeading" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontFamilySans}"/>
+        <Setter Property="FontSize" Value="20"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{StaticResource Neutral40}"/>
+        <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
+        <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
+    </Style>
 
-<!-- ======================================================================
-     3. COMPONENT STYLES
-     ---------------------------------------------------------------------- -->
+    <!-- Button text – inherit foreground from parent or use primary text. -->
+    <Style x:Key="ButtonTextStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontFamilySans}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="Foreground" Value="{StaticResource Neutral40}"/>
+        <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
+        <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
+    </Style>
 
-<!-- 3.1 Buttons – minimal, soft, no hard corners unless intentional. -->
-<Style x:Key="ButtonPrimary" TargetType="Button">
-    <Setter Property="FontFamily" Value="{StaticResource FontFamilySans}"/>
-    <Setter Property="FontSize" Value="13"/>
-    <Setter Property="FontWeight">Medium</Setter>
-    <Setter Property="Foreground" Value="White"/>
-    <Setter Property="Background" Value="{StaticResource AccentSoftBlue}"/>
-    <Setter Property="Height" Value="36"/>
-    <Setter Property="Padding" Value="14,8"/>
-    <Setter Property="BorderThickness" Value="0"/>
-    <Setter Property="BorderBrush" Value="Transparent"/>
-    <Setter Property="Cursor" Value="Pointer"/>
-    <Setter Property="Template">
-        <Setter.Value>
-            <ControlTemplate TargetType="Button">
-                <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="20" SnapsToDevicePixels="True">
-                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
-                <ControlTemplate.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True">
-                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBlueHover}"/>
-                    </Trigger>
-                    <Trigger Property="IsPressed" Value="True">
-                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBluePressed}"/>
-                    </Trigger>
-                    <Trigger Property="IsEnabled" Value="False">
-                        <Setter Property="Opacity" Value="0.5"/>
-                    </Trigger>
-                </ControlTemplate.Triggers>
-            </ControlTemplate>
-        </Setter.Value>
-    </Setter>
-</Style>
+    <!-- ======================================================================
+         3. COMPONENT STYLES
+         ====================================================================== -->
 
-<Style x:Key="ButtonSecondary" TargetType="Button">
-    <Setter Property="FontFamily" Value="{StaticResource FontFamilySans}"/>
-    <Setter Property="FontSize" Value="13"/>
-    <Setter Property="FontWeight">Medium</Setter>
-    <Setter Property="Foreground" Value="{StaticResource Neutral40}"/>
-    <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="Height" Value="36"/>
-    <Setter Property="Padding" Value="14,8"/>
-    <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="BorderBrush" Value="{StaticResource Neutral10}"/>
-    <Setter Property="Cursor" Value="Pointer"/>
-    <Setter Property="Template">
-        <Setter.Value>
-            <ControlTemplate TargetType="Button">
-                <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="20" SnapsToDevicePixels="True">
-                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
-                <ControlTemplate.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True">
-                        <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentSoftBlue}"/>
-                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource Neutral05}"/>
-                    </Trigger>
-                    <Trigger Property="IsPressed" Value="True">
-                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource Neutral10}"/>
-                    </Trigger>
-                    <Trigger Property="IsEnabled" Value="False">
-                        <Setter Property="Opacity" Value="0.5"/>
-                        <Setter Property="BorderBrush" Value="{StaticResource Neutral20}"/>
-                    </Trigger>
-                </ControlTemplate.Triggers>
-            </ControlTemplate>
-        </Setter.Value>
-    </Setter>
-</Style>
+    <!-- 3.1 Buttons – minimal, soft, no hard corners unless intentional. -->
+    <Style x:Key="ButtonPrimary" TargetType="Button">
+        <Setter Property="FontFamily" Value="{StaticResource FontFamilySans}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="Foreground" Value="White"/>
+        <Setter Property="Background" Value="{StaticResource AccentSoftBlue}"/>
+        <Setter Property="Height" Value="36"/>
+        <Setter Property="Padding" Value="14,8"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="Cursor" Value="Pointer"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="20" SnapsToDevicePixels="True">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBlueHover}"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBluePressed}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.5"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 
-<Style x:Key="ButtonIcon" TargetType="Button">
-    <Setter Property="Width" Value="36"/>
-    <Setter Property="Height" Value="36"/>
-    <Setter Property="Foreground" Value="{StaticResource Neutral40}"/>
-    <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="Template">
-        <Setter.Value>
-            <ControlTemplate TargetType="Button">
-                <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="10" SnapsToDevicePixels="True">
-                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
-                <ControlTemplate.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True">
-                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource Neutral05}"/>
-                    </Trigger>
-                    <Trigger Property="IsPressed" Value="True">
-                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource Neutral10}"/>
-                    </Trigger>
-                    <Trigger Property="IsEnabled" Value="False">
-                        <Setter Property="Opacity" Value="0.5"/>
-                    </Trigger>
-                </ControlTemplate.Triggers>
-            </ControlTemplate>
-        </Setter.Value>
-    </Setter>
-</Style>
+    <Style x:Key="ButtonSecondary" TargetType="Button">
+        <Setter Property="FontFamily" Value="{StaticResource FontFamilySans}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="Foreground" Value="{StaticResource Neutral40}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Height" Value="36"/>
+        <Setter Property="Padding" Value="14,8"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="BorderBrush" Value="{StaticResource Neutral10}"/>
+        <Setter Property="Cursor" Value="Pointer"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="20" SnapsToDevicePixels="True">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentSoftBlue}"/>
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Neutral05}"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Neutral10}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.5"/>
+                            <Setter Property="BorderBrush" Value="{StaticResource Neutral20}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 
-<Style x:Key="ButtonClose" TargetType="Button">
-    <Setter Property="Width" Value="32"/>
-    <Setter Property="Height" Value="32"/>
-    <Setter Property="Foreground" Value="{StaticResource Neutral40}"/>
-    <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="Template">
-        <Setter.Value>
-            <ControlTemplate TargetType="Button">
-                <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6" SnapsToDevicePixels="True">
-                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
-                <ControlTemplate.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True">
-                        <Setter TargetName="Bd" Property="Background" Value="#F5E2E2"/>
-                        <Setter TargetName="Bd" Property="Foreground" Value="#8B3E43"/>
-                    </Trigger>
-                    <Trigger Property="IsPressed" Value="True">
-                        <Setter TargetName="Bd" Property="Background" Value="#E0D0D0"/>
-                        <Setter TargetName="Bd" Property="Foreground" Value="#5A2B32"/>
-                    </Trigger>
-                </ControlTemplate.Triggers>
-            </ControlTemplate>
-        </Setter.Value>
-    </Setter>
-</Style>
+    <Style x:Key="ButtonIcon" TargetType="Button">
+        <Setter Property="Width" Value="36"/>
+        <Setter Property="Height" Value="36"/>
+        <Setter Property="Foreground" Value="{StaticResource Neutral40}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="10" SnapsToDevicePixels="True">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Neutral05}"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Neutral10}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.5"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 
-<!-- 3.2 RadioButton – clean, small selection indicator. -->
-<Style x:Key="RadioFocus" TargetType="RadioButton">
-    <Setter Property="FontFamily" Value="{StaticResource FontFamilySans}"/>
-    <Setter Property="FontSize" Value="14"/>
-    <Setter Property="Foreground" Value="{StaticResource Neutral40}"/>
-    <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="Height" Value="36"/>
-    <Setter Property="Padding" Value="8,0"/>
-    <Setter Property="Template">
-        <Setter.Value>
-            <ControlTemplate TargetType="RadioButton">
-                <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{StaticResource Neutral10}" BorderThickness="1" CornerRadius="10" SnapsToDevicePixels="True">
-                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    <Border x:Name="Selection" BorderBrush="{StaticResource AccentSoftBlue}" BorderThickness="2" CornerRadius="11" Visibility="Collapsed"/>
-                </Border>
-                <ControlTemplate.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True">
-                        <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentMuted}"/>
-                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource Neutral05}"/>
-                    </Trigger>
-                    <Trigger Property="IsChecked" Value="True">
-                        <Setter TargetName="Selection" Property="Visibility" Value="Visible"/>
-                    </Trigger>
-                </ControlTemplate.Triggers>
-            </ControlTemplate>
-        </Setter.Value>
-    </Setter>
-</Style>
+    <Style x:Key="ButtonClose" TargetType="Button">
+        <Setter Property="Width" Value="32"/>
+        <Setter Property="Height" Value="32"/>
+        <Setter Property="Foreground" Value="{StaticResource Neutral40}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6" SnapsToDevicePixels="True">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#F5E2E2"/>
+                            <Setter Property="Foreground" Value="#8B3E43"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#E0D0D0"/>
+                            <Setter Property="Foreground" Value="#5A2B32"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 
-<Style x:Key="RadioSmall" TargetType="RadioButton" BasedOn="{StaticResource RadioFocus}">
-    <Setter Property="Width" Value="32"/>
-    <Setter Property="Height" Value="32"/>
-</Style>
+    <!-- 3.2 RadioButton – clean, small selection indicator. -->
+    <Style x:Key="RadioFocus" TargetType="RadioButton">
+        <Setter Property="FontFamily" Value="{StaticResource FontFamilySans}"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="Foreground" Value="{StaticResource Neutral40}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Height" Value="36"/>
+        <Setter Property="Padding" Value="8,0"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Grid SnapsToDevicePixels="True">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{StaticResource Neutral10}" BorderThickness="1" CornerRadius="10"/>
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Border x:Name="Selection" BorderBrush="{StaticResource AccentSoftBlue}" BorderThickness="2" CornerRadius="11" Visibility="Collapsed"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentMuted}"/>
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Neutral05}"/>
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Selection" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 
-<!-- 3.3 Color swatch / chip – small, with subtle selection ring. -->
-<Style x:Key="ColorChip" TargetType="Button">
-    <Setter Property="Width" Value="30"/>
-    <Setter Property="Height" Value="30"/>
-    <Setter Property="Margin" Value="2,0"/>
-    <Setter Property="Background" Value="White"/>
-    <Setter Property="BorderBrush" Value="{StaticResource Neutral20}"/>
-    <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="Cursor" Value="Hand"/>
-    <Setter Property="Template">
-        <Setter.Value>
-            <ControlTemplate TargetType="Button">
-                <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="15" SnapsToDevicePixels="True">
-                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
-                <ControlTemplate.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True">
-                        <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentSoftBlue}"/>
-                    </Trigger>
-                    <Trigger Property="IsPressed" Value="True">
-                        <Setter TargetName="Bd" Property="Background" Value="#F5F5F0"/>
-                    </Trigger>
-                    <Trigger Property="IsChecked" Value="True">
-                        <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentSoftBlue}"/>
-                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource Neutral05}"/>
-                    </Trigger>
-                </ControlTemplate.Triggers>
-            </ControlTemplate>
-        </Setter.Value>
-    </Setter>
-</Style>
+    <Style x:Key="RadioSmall" TargetType="RadioButton" BasedOn="{StaticResource RadioFocus}">
+        <Setter Property="Width" Value="32"/>
+        <Setter Property="Height" Value="32"/>
+    </Style>
 
-<Style x:Key="ColorSwatchRadio" TargetType="RadioButton">
-    <Setter Property="Width" Value="36"/>
-    <Setter Property="Height" Value="36"/>
-    <Setter Property="Margin" Value="4"/>
-    <Setter Property="Template">
-        <Setter.Value>
-            <ControlTemplate TargetType="RadioButton">
-                <Grid SnapsToDevicePixels="True">
-                    <Border x:Name="SwatchBorder" Background="{TemplateBinding Background}" BorderBrush="{StaticResource Neutral20}" BorderThickness="1" CornerRadius="8"/>
-                    <Border x:Name="SelectionRing" BorderBrush="{StaticResource AccentSoftBlue}" BorderThickness="2" CornerRadius="9" Visibility="Collapsed"/>
-                </Grid>
-                <ControlTemplate.Triggers>
-                    <Trigger Property="IsChecked" Value="True">
-                        <Setter TargetName="SelectionRing" Property="Visibility" Value="Visible"/>
-                    </Trigger>
-                    <Trigger Property="IsMouseOver" Value="True">
-                        <Setter TargetName="SelectionRing" Property="Visibility" Value="Visible"/>
-                        <Setter TargetName="SelectionRing" Property="BorderBrush" Value="{StaticResource AccentSoftBlueHover}"/>
-                    </Trigger>
-                </ControlTemplate.Triggers>
-            </ControlTemplate>
-        </Setter.Value>
-    </Setter>
-</Style>
+    <!-- 3.3 Color swatch / chip – small, with subtle selection ring. -->
+    <Style x:Key="ColorChip" TargetType="Button">
+        <Setter Property="Width" Value="30"/>
+        <Setter Property="Height" Value="30"/>
+        <Setter Property="Margin" Value="2,0"/>
+        <Setter Property="Background" Value="White"/>
+        <Setter Property="BorderBrush" Value="{StaticResource Neutral20}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="15" SnapsToDevicePixels="True">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentSoftBlue}"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#F5F5F0"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 
-<!-- 3.4 Toolbar separator / divider -->
-<Style x:Key="DividerThin" TargetType="Rectangle">
-    <Setter Property="Height" Value="1"/>
-    <Setter Property="Fill" Value="{StaticResource Neutral10}"/>
-    <Setter Property="Margin" Value="8,4"/>
-</Style>
+    <Style x:Key="ColorSwatchRadio" TargetType="RadioButton">
+        <Setter Property="Width" Value="36"/>
+        <Setter Property="Height" Value="36"/>
+        <Setter Property="Margin" Value="4"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Grid SnapsToDevicePixels="True">
+                        <Border x:Name="SwatchBorder" Background="{TemplateBinding Background}" BorderBrush="{StaticResource Neutral20}" BorderThickness="1" CornerRadius="8"/>
+                        <Border x:Name="SelectionRing" BorderBrush="{StaticResource AccentSoftBlue}" BorderThickness="2" CornerRadius="9" Visibility="Collapsed"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="SelectionRing" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="SelectionRing" Property="Visibility" Value="Visible"/>
+                            <Setter TargetName="SelectionRing" Property="BorderBrush" Value="{StaticResource AccentSoftBlueHover}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 
-<!-- 3.5 Toast / status message -->
-<Style x:Key="ToastStyle" TargetType="Border">
-    <Setter Property="Background" Value="{StaticResource Neutral30}"/>
-    <Setter Property="CornerRadius" Value="8"/>
-    <Setter Property="Padding" Value="12,8"/>
-</Style>
+    <!-- 3.4 Toolbar separator / divider -->
+    <Style x:Key="DividerThin" TargetType="Rectangle">
+        <Setter Property="Height" Value="1"/>
+        <Setter Property="Fill" Value="{StaticResource Neutral10}"/>
+        <Setter Property="Margin" Value="8,4"/>
+    </Style>
 
-<Style x:Key="ToastText" TargetType="TextBlock">
-    <Setter Property="FontFamily" Value="{StaticResource FontFamilySans}"/>
-    <Setter Property="FontSize" Value="12"/>
-    <Setter Property="Foreground" Value="White"/>
-</Style>
+    <!-- 3.5 Toast / status message -->
+    <Style x:Key="ToastStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource Neutral30}"/>
+        <Setter Property="CornerRadius" Value="8"/>
+        <Setter Property="Padding" Value="12,8"/>
+    </Style>
 
-<!-- 3.6 Watermark / quote text -->
-<Style x:Key="WatermarkTextStyle" TargetType="TextBlock">
-    <Setter Property="FontFamily" Value="{StaticResource FontFamilySans}"/>
-    <Setter Property="FontSize" Value="14"/>
-    <Setter Property="FontStyle">Italic</Setter>
-    <Setter Property="FontWeight">SemiBold</Setter>
-    <Setter Property="Foreground" Value="{StaticResource Neutral30}"/>
-    <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
-    <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
-</Style>
+    <Style x:Key="ToastText" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontFamilySans}"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Foreground" Value="White"/>
+    </Style>
 
-<!-- 3.7 Ink canvas container – subtle paper texture, not stark white -->
-<DrawingBrush x:Key="PaperSurface">
-    <DrawingBrush.Drawing><GeometryDrawing Brush="{StaticResource Neutral00}"><GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,1,1"/></GeometryDrawing.Geometry></DrawingBrush.Drawing>
-</DrawingBrush>
+    <!-- 3.6 Watermark / quote text -->
+    <Style x:Key="WatermarkTextStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontFamilySans}"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="FontStyle" Value="Italic"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{StaticResource Neutral30}"/>
+        <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
+        <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
+    </Style>
 
-<!-- 3.8 Selection handle / toolbar -->
-<Style x:Key="SelectionToolbar" TargetType="Border">
-    <Setter Property="Background" Value="White"/>
-    <Setter Property="BorderBrush" Value="{StaticResource Neutral20}"/>
-    <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="CornerRadius" Value="8"/>
-    <Setter Property="Padding" Value="4"/>
-    <Setter Property="Effect">
-        <DropShadowEffect BlurRadius="6" ShadowDepth="1" Opacity="0.15" Color="Black"/>
-    </Setter>
-</Style>
+    <!-- 3.7 Ink canvas container – subtle paper texture, not stark white -->
+    <DrawingBrush x:Key="PaperSurface">
+        <DrawingBrush.Drawing>
+            <GeometryDrawing Brush="{StaticResource Neutral00}">
+                <GeometryDrawing.Geometry>
+                    <RectangleGeometry Rect="0,0,1,1"/>
+                </GeometryDrawing.Geometry>
+            </GeometryDrawing>
+        </DrawingBrush.Drawing>
+    </DrawingBrush>
 
-<!-- ======================================================================
-     4. STATE & TRANSITION QUICK REFERENCE
-     ---------------------------------------------------------------------- -->
-<!-- Elevation levels (soft, natural shadows) -->
-<DropShadowEffect x:Key="Elevation00" ShadowDepth="0" Opacity="0"/>
-<DropShadowEffect x:Key="Elevation01" ShadowDepth="1" Opacity="0.1"/>
-<DropShadowEffect x:Key="Elevation02" ShadowDepth="2" Opacity="0.15"/>
-<DropShadowEffect x:Key="Elevation03" ShadowDepth="3" Opacity="0.2"/>
+    <!-- 3.8 Selection handle / toolbar -->
+    <Style x:Key="SelectionToolbar" TargetType="Border">
+        <Setter Property="Background" Value="White"/>
+        <Setter Property="BorderBrush" Value="{StaticResource Neutral20}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="8"/>
+        <Setter Property="Padding" Value="4"/>
+        <Setter Property="Effect">
+            <Setter.Value>
+                <DropShadowEffect BlurRadius="6" ShadowDepth="1" Opacity="0.15" Color="Black"/>
+            </Setter.Value>
+        </Setter>
+    </Style>
 
-<!-- Focus ring for keyboard navigation -->
-<Style x:Key="FocusRing" TargetType="Control">
-    <Setter Property="BorderBrush" Value="{StaticResource AccentSoftBlue}"/>
-    <Setter Property="BorderThickness" Value="2"/>
-    <Setter Property="CornerRadius" Value="4"/>
-</Style>
+    <!-- ======================================================================
+         4. STATE & TRANSITION QUICK REFERENCE
+         ====================================================================== -->
+    <!-- Elevation levels (soft, natural shadows) -->
+    <DropShadowEffect x:Key="Elevation00" ShadowDepth="0" Opacity="0"/>
+    <DropShadowEffect x:Key="Elevation01" ShadowDepth="1" Opacity="0.1"/>
+    <DropShadowEffect x:Key="Elevation02" ShadowDepth="2" Opacity="0.15"/>
+    <DropShadowEffect x:Key="Elevation03" ShadowDepth="3" Opacity="0.2"/>
 
-<!-- ======================================================================
-     5. USAGE NOTES
-     ---------------------------------------------------------------------- -->
-<!-- - Primary actions use ButtonPrimary (solid soft blue).
-     - Secondary/toggle actions use ButtonIcon or ButtonSecondary.
-     - Radio buttons use RadioFocus with a subtle blue selection ring.
-     - Color chips use ColorChip; selected state gets blue border.
-     - All text uses Neutral40 (#212121) for readability without glare.
-     - Accent blue #4A90E2 is the only vivid hue – use sparingly for focus.
-     - Backgrounds lean toward warm off‑whites (Neutral00, Neutral05) to reduce eye strain.
-     - Dividers and borders use the muted Neutral10 to keep the layout breathing.
--->
+    <!-- Focus ring for keyboard navigation -->
+    <Style x:Key="FocusRing" TargetType="Control">
+        <Setter Property="BorderBrush" Value="{StaticResource AccentSoftBlue}"/>
+        <Setter Property="BorderThickness" Value="2"/>
+    </Style>
+
+</ResourceDictionary>
