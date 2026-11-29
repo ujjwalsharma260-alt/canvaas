@@ -8,10 +8,30 @@ namespace Canvaas;
 
 public partial class App : Application
 {
+    /// <summary>
+    /// Stores file path passed as command-line argument when launched via file association
+    /// </summary>
+    public static string? StartupFilePath { get; internal set; }
+
     public App()
     {
         DispatcherUnhandledException += App_DispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += CurrentDomain_UnhandledException;
+    }
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        // Handle command-line arguments (file paths passed when double-clicking .canvaas files)
+        if (e.Args.Length > 0)
+        {
+            string filePath = e.Args[0];
+            if (File.Exists(filePath))
+            {
+                StartupFilePath = filePath;
+            }
+        }
     }
 
     private void App_DispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)

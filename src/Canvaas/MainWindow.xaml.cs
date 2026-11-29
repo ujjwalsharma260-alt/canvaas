@@ -451,6 +451,14 @@ public partial class MainWindow : Window
                     // (before the first paint), so only the toolbars need setting up.
                     _barsPinned = true;
                     ApplyBars(true);
+
+                    // Handle file opened from command line (e.g., double-clicking .canvaas file)
+                    if (!string.IsNullOrEmpty(App.StartupFilePath))
+                    {
+                        OpenFromFile(App.StartupFilePath);
+                        _currentLibraryEntry = EnsureLibraryEntryForPath(App.StartupFilePath);
+                        App.StartupFilePath = null;
+                    }
                 }), DispatcherPriority.Loaded);
             }), DispatcherPriority.ApplicationIdle);
         };
