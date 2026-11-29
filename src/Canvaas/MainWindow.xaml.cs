@@ -4951,7 +4951,11 @@ public partial class MainWindow : Window
     {
         if (!ConfirmDiscardChanges()) return;
         var dialog = new OpenFileDialog { Filter = FileFilter, DefaultExt = FileExtension, Title = "Open a Canvaas note" };
-        if (dialog.ShowDialog(this) == true) { _currentLibraryEntry = null; OpenFromFile(dialog.FileName); }
+        if (dialog.ShowDialog(this) == true)
+        {
+            OpenFromFile(dialog.FileName);
+            _currentLibraryEntry = EnsureLibraryEntryForPath(dialog.FileName);
+        }
     }
 
     private void Save_Executed(object sender, ExecutedRoutedEventArgs e) => SaveCurrent();
@@ -6623,6 +6627,48 @@ public partial class MainWindow : Window
             System.IO.File.WriteAllText(_libraryIndex, json);
         }
         catch { }
+    }
+
+    /// <summary>
+    /// Auto-registers any opened .canvaas file into the library bookshelf so that
+    /// subsequent library navigation and auto-save work correctly even for files
+    /// opened from outside the app (e.g. double-clicking in File Explorer).
+    /// </summary>
+    private LibraryEntry EnsureLibraryEntryForPath(string path)
+    {
+        string fileName = System.IO.Path.GetFileName(path);
+
+        // If this file already has a library entry, return it
+        var existing = _libraryEntries.FirstOrDefault(e =>
+            string.Equals(e.FileName, fileName, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+            return existing;
+
+        // If the file is outside the library root, copy it into the library
+        string destPath = System.IO.Path.Combine(_libraryRoot, fileName);
+        try
+        {
+            if (!System.IO.Path.GetFullPath(path).Equals(System.IO.Path.GetFullPath(destPath), StringComparison.OrdinalIgnoreCase))
+            {
+                if (!System.IO.File.Exists(destPath))
+                    System.IO.File.Copy(path, destPath, overwrite: true);
+            }
+        }
+        catch { /* best-effort; don't crash */ }
+
+        // Create a new library entry for this file
+        var entry = new LibraryEntry
+        {
+            Title = System.IO.Path.GetFileNameWithoutExtension(fileName),
+            FileName = fileName,
+            ShelfId = _selectedShelfId,
+            CreatedUtc = System.IO.File.GetCreationTime(destPath),
+            ModifiedUtc = System.IO.File.GetLastWriteTime(destPath)
+        };
+
+        _libraryEntries.Insert(0, entry);
+        SaveLibraryIndex();
+        return entry;
     }
 
     private void ShowLibrary()
