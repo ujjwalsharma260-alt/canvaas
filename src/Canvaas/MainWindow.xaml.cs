@@ -162,6 +162,13 @@ public partial class MainWindow : Window
         public string[]? BackgroundColors { get; set; } = new[] { "#FFFFFF" };
         public string? LibraryBackgroundColor { get; set; } = "#F5F5F5";
         public string[]? QuickColorHex { get; set; } = new[] { "#000000", "#E53935", "#1E88E5", "#43A047" };
+        // Per-tool colour palettes and the last colour used by each tool.
+        public string[]? PenColors { get; set; }
+        public string[]? MarkerColors { get; set; }
+        public string[]? CalligraphyColors { get; set; }
+        public string? PenToolColor { get; set; }
+        public string? MarkerToolColor { get; set; }
+        public string? CalligraphyToolColor { get; set; }
     }
 
     private sealed class StrokeChange
@@ -217,13 +224,6 @@ public partial class MainWindow : Window
         public bool ViewInitialized { get; set; } = false;
     }
 
-    public sealed class PopupColorItem
-    {
-        public Brush Brush { get; set; } = Brushes.Black;
-        public string Hex { get; set; } = "#000000";
-        public string Name { get; set; } = "";
-    }
-
     private readonly List<NotebookPage> _pages = new();
     private int _currentPageIndex;
 
@@ -263,6 +263,20 @@ public partial class MainWindow : Window
     private ObservableCollection<string> _paletteColors = new() { "#000000", "#E53935", "#1E88E5", "#43A047" };
     private Color _highlighterToolColor = Color.FromRgb(255, 235, 0);
     private Color _calligraphyToolColor = Colors.Black;
+
+    // Per-tool colour palettes: the user owns the count and the colours.
+    private const int ToolPaletteMax = 24;
+    private const int ToolPaletteMin = 4;
+    private static readonly string[] DefaultToolColors =
+    {
+        "#111111", "#555555", "#999999", "#CCCCCC", "#FFFFFF", "#FAF6E3",
+        "#C62828", "#EF6C00", "#FBC02D", "#B8860B", "#A1887F", "#4E342E",
+        "#00ACC1", "#4FC3F7", "#1565C0", "#1A237E", "#6A1B9A", "#AD1457",
+        "#AED581", "#43A047", "#1B5E20", "#827717", "#F06292", "#7B1FA2",
+    };
+    private ObservableCollection<string> _penColors = new(DefaultToolColors);
+    private ObservableCollection<string> _markerColors = new(DefaultToolColors);
+    private ObservableCollection<string> _calligraphyColors = new(DefaultToolColors);
     private double _penSize = 2.5;
     private bool _pressureEnabled = true;
     private PenCursorStyle _cursorStyle = PenCursorStyle.HollowRingDot;
@@ -376,6 +390,8 @@ public partial class MainWindow : Window
 
         _uiReady = true;
         LoadSettings();
+        // Start with the ink the pen was last using.
+        _penColor = _penToolColor;
         RebuildHollowRingCursor();
         InitializeShortcuts();
 
@@ -963,8 +979,15 @@ public partial class MainWindow : Window
         _canvasBackgroundColor = "#FFFFFF";
         _backgroundColors = new ObservableCollection<string> { "#FFFFFF" };
         _paletteColors = new ObservableCollection<string> { "#000000", "#E53935", "#1E88E5", "#43A047" };
+        _penColors = new ObservableCollection<string>(DefaultToolColors);
+        _markerColors = new ObservableCollection<string>(DefaultToolColors);
+        _calligraphyColors = new ObservableCollection<string>(DefaultToolColors);
+        _penToolColor = Colors.Black;
+        _highlighterToolColor = Color.FromRgb(255, 235, 0);
+        _calligraphyToolColor = Colors.Black;
         RefreshShortcutUI();
         SyncSettingsUI();
+        PopulateToolColorGrid();
         if (PointerSizeSlider is not null) PointerSizeSlider.Value = 12;
         UpdatePageBackground();
         RebuildHollowRingCursor();
@@ -1911,6 +1934,14 @@ public partial class MainWindow : Window
             if (s.BackgroundColors is { Length: > 0 }) _backgroundColors = new ObservableCollection<string>(s.BackgroundColors);
             if (!string.IsNullOrWhiteSpace(s.LibraryBackgroundColor)) _libraryBackgroundColor = s.LibraryBackgroundColor;
             if (s.QuickColorHex is { Length: > 0 }) _paletteColors = new ObservableCollection<string>(s.QuickColorHex);
+
+            // Per-tool palettes and the colour each tool was last using.
+            if (s.PenColors is { Length: >= ToolPaletteMin }) _penColors = new ObservableCollection<string>(s.PenColors);
+            if (s.MarkerColors is { Length: >= ToolPaletteMin }) _markerColors = new ObservableCollection<string>(s.MarkerColors);
+            if (s.CalligraphyColors is { Length: >= ToolPaletteMin }) _calligraphyColors = new ObservableCollection<string>(s.CalligraphyColors);
+            if (!string.IsNullOrWhiteSpace(s.PenToolColor)) _penToolColor = ParseHexColor(s.PenToolColor, Colors.Black);
+            if (!string.IsNullOrWhiteSpace(s.MarkerToolColor)) _highlighterToolColor = ParseHexColor(s.MarkerToolColor, Color.FromRgb(255, 235, 0));
+            if (!string.IsNullOrWhiteSpace(s.CalligraphyToolColor)) _calligraphyToolColor = ParseHexColor(s.CalligraphyToolColor, Colors.Black);
         }
         catch { }
     }
@@ -1948,7 +1979,13 @@ public partial class MainWindow : Window
                 CanvasBackgroundColor = _canvasBackgroundColor,
                 BackgroundColors = _backgroundColors.ToArray(),
                 LibraryBackgroundColor = _libraryBackgroundColor,
-                QuickColorHex = _paletteColors.ToArray()
+                QuickColorHex = _paletteColors.ToArray(),
+                PenColors = _penColors.ToArray(),
+                MarkerColors = _markerColors.ToArray(),
+                CalligraphyColors = _calligraphyColors.ToArray(),
+                PenToolColor = ColorToHex(_penToolColor),
+                MarkerToolColor = ColorToHex(_highlighterToolColor),
+                CalligraphyToolColor = ColorToHex(_calligraphyToolColor)
             };
             CaptureStyle(s);
             File.WriteAllText(path, JsonSerializer.Serialize(s, JsonOptions));
@@ -2039,43 +2076,150 @@ public partial class MainWindow : Window
     // =====================================================================
     // Colour palette
     // =====================================================================
+    /// <summary>The colour list that belongs to a given tool.</summary>
+    private ObservableCollection<string> ColorsForTool(ToolMode t) =>
+        t == ToolMode.Highlighter ? _markerColors :
+        t == ToolMode.Calligraphy ? _calligraphyColors :
+        _penColors;
+
     private void PopulateToolColorGrid()
     {
+        HideToolColorEditPanel();
         if (ToolColorGrid is null) return;
-        var items = new List<PopupColorItem>
-        {
-            MakeColor("#111111", "Black"), MakeColor("#555555", "Dark grey"),
-            MakeColor("#999999", "Grey"), MakeColor("#CCCCCC", "Light grey"),
-            MakeColor("#FFFFFF", "White"), MakeColor("#FAF6E3", "Cream"),
-            MakeColor("#C62828", "Red"), MakeColor("#EF6C00", "Orange"),
-            MakeColor("#FBC02D", "Yellow"), MakeColor("#B8860B", "Gold"),
-            MakeColor("#A1887F", "Tan"), MakeColor("#4E342E", "Brown"),
-            MakeColor("#00ACC1", "Cyan"), MakeColor("#4FC3F7", "Sky"),
-            MakeColor("#1565C0", "Blue"), MakeColor("#1A237E", "Navy"),
-            MakeColor("#6A1B9A", "Purple"), MakeColor("#AD1457", "Magenta"),
-            MakeColor("#AED581", "Light green"), MakeColor("#43A047", "Green"),
-            MakeColor("#1B5E20", "Dark green"), MakeColor("#827717", "Olive"),
-            MakeColor("#F06292", "Pink"), MakeColor("#7B1FA2", "Violet"),
-        };
-        ToolColorGrid.ItemsSource = items;
+        ToolColorGrid.ItemsSource = ColorsForTool(_tool);
+        UpdateToolPaletteControls();
     }
 
-    private static PopupColorItem MakeColor(string hex, string name)
+    private void UpdateToolPaletteControls()
     {
-        var c = ParseHexColor(hex, Colors.Black);
-        return new PopupColorItem { Brush = new SolidColorBrush(c), Hex = hex, Name = name };
+        if (AddToolColorButton is not null)
+        {
+            bool full = ColorsForTool(_tool).Count >= ToolPaletteMax;
+            AddToolColorButton.IsEnabled = !full;
+            AddToolColorButton.Content = full ? $"Full ({ToolPaletteMax} max)" : "+ Add colour…";
+        }
+        if (ToolColorRemoveButton is not null)
+            ToolColorRemoveButton.IsEnabled = ColorsForTool(_tool).Count > ToolPaletteMin;
     }
+
+    private void AddToolColor_Click(object sender, RoutedEventArgs e)
+    {
+        var list = ColorsForTool(_tool);
+        if (list.Count >= ToolPaletteMax) return;
+
+        var dlg = new ColorPickerDialog(_penColor) { Owner = this };
+        bool accepted = dlg.ShowDialog() == true;
+        ReopenToolPopupIfClosed();
+        if (!accepted) return;
+
+        string hex = $"#{dlg.Result.R:X2}{dlg.Result.G:X2}{dlg.Result.B:X2}";
+        if (!list.Any(c => string.Equals(c, hex, StringComparison.OrdinalIgnoreCase)))
+            list.Add(hex);
+
+        UpdateToolPaletteControls();
+        SaveSettings();
+    }
+
+    // Right-clicking a swatch reveals a small edit strip inside the same popup, so
+    // the popup itself never loses focus and behaves exactly as it always has.
+    private string? _pendingToolColor;
+
+    private void ToolColorSwatch_RightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not Button b || b.Tag is not string hex) return;
+        _pendingToolColor = hex;
+
+        if (ToolColorEditPreview is not null)
+            ToolColorEditPreview.Background = new SolidColorBrush(ParseHexColor(hex, Colors.Black));
+        if (ToolColorEditPanel is not null)
+            ToolColorEditPanel.Visibility = Visibility.Visible;
+
+        UpdateToolPaletteControls();
+        e.Handled = true;
+    }
+
+    private void ToolColorChange_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pendingToolColor is null) return;
+        ChangeToolColor(_pendingToolColor);
+        HideToolColorEditPanel();
+    }
+
+    private void ToolColorRemove_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pendingToolColor is null) return;
+        RemoveToolColor(_pendingToolColor);
+        HideToolColorEditPanel();
+    }
+
+    private void ToolColorEditCancel_Click(object sender, RoutedEventArgs e) => HideToolColorEditPanel();
+
+    private void HideToolColorEditPanel()
+    {
+        _pendingToolColor = null;
+        if (ToolColorEditPanel is not null) ToolColorEditPanel.Visibility = Visibility.Collapsed;
+    }
+
+    private void ChangeToolColor(string hex)
+    {
+        var list = ColorsForTool(_tool);
+        int idx = list.IndexOf(hex);
+        if (idx < 0) return;
+
+        var dlg = new ColorPickerDialog(ParseHexColor(hex, Colors.Black)) { Owner = this };
+        bool accepted = dlg.ShowDialog() == true;
+        ReopenToolPopupIfClosed();
+        if (!accepted) return;
+
+        list[idx] = $"#{dlg.Result.R:X2}{dlg.Result.G:X2}{dlg.Result.B:X2}";
+
+        UpdateToolPaletteControls();
+        SaveSettings();
+    }
+
+    private void RemoveToolColor(string hex)
+    {
+        var list = ColorsForTool(_tool);
+        if (list.Count <= ToolPaletteMin) return;
+        list.Remove(hex);
+
+        UpdateToolPaletteControls();
+        SaveSettings();
+    }
+
+    private UIElement? _toolPopupTarget;
+    private string _toolPopupTitle = "Pen";
 
     private void ShowToolPopup(UIElement target, string title)
     {
         if (ToolOptionsPopup is null) return;
+        _toolPopupTarget = target;
+        _toolPopupTitle = title;
         ToolOptionsPopup.IsOpen = false;
         if (ToolPopupTitle is not null) ToolPopupTitle.Text = title;
         ToolOptionsPopup.PlacementTarget = target;
+        PopulateToolColorGrid();
         UpdateThicknessPreview();
         if (ToolSizeSlider is not null) ToolSizeSlider.Value = _penSize;
         if (ToolPressureToggle is not null) ToolPressureToggle.IsChecked = _pressureEnabled;
         ToolOptionsPopup.IsOpen = true;
+    }
+
+    /// <summary>
+    /// Opening the colour picker (a modal window) steals focus, which makes the
+    /// tool popup auto-close. Put it straight back so it looks untouched.
+    /// </summary>
+    private void ReopenToolPopupIfClosed()
+    {
+        if (ToolOptionsPopup is null || ToolOptionsPopup.IsOpen) return;
+        var target = _toolPopupTarget;
+        if (target is null) return;
+        string title = _toolPopupTitle;
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (ToolOptionsPopup is null || ToolOptionsPopup.IsOpen) return;
+            ShowToolPopup(target, title);
+        }), DispatcherPriority.ApplicationIdle);
     }
 
     private void UpdateThicknessPreview()
@@ -2092,6 +2236,7 @@ public partial class MainWindow : Window
     {
         if (sender is Button b && b.Tag is string hex)
         {
+            HideToolColorEditPanel();
             var colour = ParseHexColor(hex, Colors.Black);
             bool hasSelection = (_selectedElements.Count > 0) ||
                 (InkArea is not null && InkArea.GetSelectedStrokes().Count > 0);
@@ -2174,6 +2319,7 @@ public partial class MainWindow : Window
         if (t == ToolMode.Pen) _penToolColor = _penColor;
         else if (t == ToolMode.Calligraphy) _calligraphyToolColor = _penColor;
         else if (t == ToolMode.Highlighter) _highlighterToolColor = _penColor;
+        SaveSettings();   // remember the choice across restarts
     }
 
     // Give the newly selected tool back its own remembered colour.
@@ -4509,8 +4655,8 @@ public partial class MainWindow : Window
         if (InkArea is not null) { InkArea.IsHitTestVisible = true; InkArea.EditingMode = InkCanvasEditingMode.Ink; }
         ApplyPenAttributes();
         UpdateCursor();
-        StatusText.Text = "Calligraphy pen selected.";
-        if (showPopup) ShowToolPopup(CalligraphyButton, "Calligraphy pen");
+        StatusText.Text = "Fountain pen selected.";
+        if (showPopup) ShowToolPopup(CalligraphyButton, "Fountain pen");
     }
 
     private void HighlighterButton_Click(object sender, RoutedEventArgs e)
@@ -4527,8 +4673,8 @@ public partial class MainWindow : Window
         if (InkArea is not null) { InkArea.IsHitTestVisible = true; InkArea.EditingMode = InkCanvasEditingMode.Ink; }
         ApplyPenAttributes();
         UpdateCursor();
-        StatusText.Text = "Highlighter selected.";
-        if (showPopup) ShowToolPopup(HighlighterButton, "Highlighter");
+        StatusText.Text = "Marker selected.";
+        if (showPopup) ShowToolPopup(HighlighterButton, "Marker");
     }
 
     private void EraserButton_Click(object sender, RoutedEventArgs e)

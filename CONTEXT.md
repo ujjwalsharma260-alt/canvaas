@@ -1,7 +1,7 @@
 # CANVAAS — FULL PROJECT CONTEXT (READ THIS FIRST)
 
 > **For any AI coding assistant:** this file is the single source of truth for the Canvaas project. Read all of it before changing anything. Keep it up to date: every ZIP/patch you deliver MUST include an updated copy of this file (sections 4, 5, 6, 10, 11 especially).
-> **Last updated:** 2026-11-28 by opencode (v0.5.2: preset colour palettes actually removed, palette-driven quick square, version label). Update this line every time.
+> **Last updated:** 2026-11-29 by opencode (v0.5.3: per-tool colour palettes for Pen/Marker/Fountain pen, 24 max / 4 min, saved tool colours). Update this line every time.
 
 ---
 

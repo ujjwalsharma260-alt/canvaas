@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.5.3
+
+### Added
+- **Your own colour palette for each ink tool** - Pen, Marker and Fountain pen each have an independent colour list. Click a swatch to use it, **right-click a swatch** to reveal Change… / Remove, and **"+ Add colour…"** opens the RGB picker. Up to 24 colours per tool, minimum 4; the add button greys out at 24 and Remove greys out at 4.
+- **Tool colours survive a restart** - each tool reopens with the ink it was last using.
+
+### Changed
+- Popup titles renamed: "Highlighter" → **Marker**, "Calligraphy pen" → **Fountain pen** (tooltips and status messages too).
+- "Reset all settings" restores the 24 default colours for all three tools.
+
+### Unchanged
+- The tool popups open, close and position exactly as before.
+- The floating quick-colour square is untouched.
+
 ## v0.5.2
 
 ### Fixed

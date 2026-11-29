@@ -496,8 +496,8 @@
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <RadioButton x:Name="PenButton" Style="{StaticResource TopToolRadio}" GroupName="Tools" Content="&#xE70F;" ToolTip="Pen (1)" Click="PenButton_Click"/>
-                    <RadioButton x:Name="HighlighterButton" Style="{StaticResource TopToolRadio}" GroupName="Tools" Content="&#xE7E6;" ToolTip="Highlighter (2)" Click="HighlighterButton_Click"/>
-                    <RadioButton x:Name="CalligraphyButton" Style="{StaticResource TopToolRadio}" GroupName="Tools" Content="✒" FontFamily="Segoe UI Symbol" FontSize="17" ToolTip="Calligraphy pen" Click="CalligraphyButton_Click"/>
+                    <RadioButton x:Name="HighlighterButton" Style="{StaticResource TopToolRadio}" GroupName="Tools" Content="&#xE7E6;" ToolTip="Marker (2)" Click="HighlighterButton_Click"/>
+                    <RadioButton x:Name="CalligraphyButton" Style="{StaticResource TopToolRadio}" GroupName="Tools" Content="✒" FontFamily="Segoe UI Symbol" FontSize="17" ToolTip="Fountain pen" Click="CalligraphyButton_Click"/>
                     <RadioButton x:Name="EraserButton" Style="{StaticResource TopToolRadio}" GroupName="Tools" Content="&#xE75C;" ToolTip="Eraser (3)" Click="EraserButton_Click"/>
                     <RadioButton x:Name="LassoButton" Style="{StaticResource TopToolRadio}" GroupName="Tools" Content="&#xE75D;" ToolTip="Lasso (4)" Click="LassoButton_Click"/>
                     <Button x:Name="ShapeAssistButton" Style="{StaticResource TopIconButton}" Content="&#x25B3;" FontFamily="Segoe UI Symbol" FontSize="20" ToolTip="Auto shapes: draw a circle, square, triangle or line and lift the pen (S)" Click="ShapeAssistButton_Click"/>
@@ -1148,11 +1148,28 @@
                         <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="6"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Button Style="{StaticResource PopupSwatchButton}" Tag="{Binding Hex}"
-                                        ToolTip="{Binding Name}" Background="{Binding Brush}" Click="ToolColorButton_Click"/>
+                                <Button Style="{StaticResource PopupSwatchButton}" Tag="{Binding}"
+                                        ToolTip="{Binding}" Background="{Binding}" Click="ToolColorButton_Click"
+                                        MouseRightButtonUp="ToolColorSwatch_RightClick"/>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <Button x:Name="AddToolColorButton" Content="+ Add colour…" Margin="0,8,0,0"
+                            Padding="10,4" HorizontalAlignment="Left" Click="AddToolColor_Click"/>
+                    <Border x:Name="ToolColorEditPanel" Visibility="Collapsed" Margin="0,8,0,0"
+                            Background="#F7F7F7" BorderBrush="#DDDDDD" BorderThickness="1"
+                            CornerRadius="6" Padding="8,6">
+                        <StackPanel Orientation="Horizontal">
+                            <Border x:Name="ToolColorEditPreview" Width="18" Height="18" CornerRadius="9"
+                                    BorderBrush="#BBBBBB" BorderThickness="1" Margin="0,0,8,0"
+                                    VerticalAlignment="Center"/>
+                            <Button Content="Change…" Padding="8,3" Margin="0,0,6,0" Click="ToolColorChange_Click"/>
+                            <Button x:Name="ToolColorRemoveButton" Content="Remove" Padding="8,3" Margin="0,0,6,0"
+                                    Click="ToolColorRemove_Click"/>
+                            <Button Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                    Padding="8,3" ToolTip="Cancel" Click="ToolColorEditCancel_Click"/>
+                        </StackPanel>
+                    </Border>
                     <TextBlock Text="Thickness" FontSize="11" Foreground="#666666" Margin="0,14,0,6"/>
                     <Border Background="#FAFAFA" BorderBrush="#E6E6E6" BorderThickness="1" CornerRadius="4" Height="46" Padding="8,0">
                         <Path x:Name="ToolThicknessPreview" HorizontalAlignment="Left" VerticalAlignment="Center"
