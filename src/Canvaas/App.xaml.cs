@@ -50,11 +50,27 @@ public partial class App : Application
     private void ShowCrashMessage(Exception ex)
     {
         string logPath = Path.Combine(Path.GetTempPath(), "canvaas_crash.txt");
+        var sb = new StringBuilder();
+        sb.AppendLine($"{DateTime.Now:o}");
+        sb.AppendLine();
+        int depth = 0;
+        for (Exception? cur = ex; cur != null; cur = cur.InnerException, depth++)
+        {
+            sb.AppendLine($"--- Exception level {depth}: {cur.GetType().FullName} ---");
+            sb.AppendLine(cur.Message);
+            sb.AppendLine(cur.StackTrace);
+            sb.AppendLine();
+        }
         try
         {
-            File.WriteAllText(logPath,
-                $"{DateTime.Now:o}\n\n{ex.GetType().FullName}\n\n{ex.Message}\n\n{ex.StackTrace}\n\n--- Inner ---\n{ex.InnerException}",
-                Encoding.UTF8);
+            File.WriteAllText(logPath, sb.ToString(), Encoding.UTF8);
+        }
+        catch { }
+        try
+        {
+            // Guaranteed-writable diagnostic copy next to the executable.
+            string alt = Path.Combine(AppContext.BaseDirectory, "canvaas_crash_full.txt");
+            File.WriteAllText(alt, sb.ToString(), Encoding.UTF8);
         }
         catch { }
 
