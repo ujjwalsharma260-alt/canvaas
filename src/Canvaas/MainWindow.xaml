@@ -57,6 +57,7 @@
         <Style x:Key="SelActionButton" TargetType="Button" BasedOn="{StaticResource ButtonSecondary}">
             <Setter Property="Width" Value="34"/><Setter Property="Height" Value="34"/>
             <Setter Property="Margin" Value="1,0"/>
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
             <Setter Property="Foreground" Value="{StaticResource Neutral40}"/>
         </Style>
 
@@ -79,7 +80,7 @@
 
         <Style x:Key="TitleBarButton" TargetType="Button">
             <Setter Property="Width" Value="46"/><Setter Property="Height" Value="36"/>
-            <Setter Property="FontFamily" Value="{StaticResource FontFamilySans}"/>
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
             <Setter Property="FontSize" Value="14"/>
             <Setter Property="Foreground" Value="{StaticResource Neutral40}"/>
             <Setter Property="Background" Value="Transparent"/>
@@ -114,6 +115,7 @@
         <Style x:Key="TopIconButton" TargetType="Button" BasedOn="{StaticResource ButtonIcon}">
             <Setter Property="Width" Value="40"/><Setter Property="Height" Value="40"/>
             <Setter Property="Margin" Value="2,0"/>
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
             <Setter Property="FontSize" Value="18"/>
             <Setter Property="Foreground" Value="{StaticResource Neutral40}"/>
         </Style>
@@ -315,7 +317,7 @@
                     <Rectangle Width="1" Height="24" Margin="12,0" Fill="#9A9A9A"/>
 
                     <Button x:Name="ScreenDrawButton" Style="{StaticResource TopIconButton}" Content="✍" FontFamily="Segoe UI Emoji" FontSize="16" ToolTip="Draw on screen over any app (F8)" Click="ScreenDrawButton_Click"/>
-                    <Button x:Name="AutoPasteButton" Style="{StaticResource TopIconButton}" Content="📋" ToolTip="Toggle keyword auto-paste (F10)" Click="AutoPasteButton_Click"/>
+                    <Button x:Name="AutoPasteButton" Style="{StaticResource TopIconButton}" Content="📋" FontFamily="Segoe UI Emoji" ToolTip="Toggle keyword auto-paste (F10)" Click="AutoPasteButton_Click"/>
 
                     <Button x:Name="AddMenuButton" Style="{StaticResource TopIconButton}" Content="&#xE710;" ToolTip="Insert / paste" Click="MenuButton2_Click">
                         <Button.ContextMenu>
