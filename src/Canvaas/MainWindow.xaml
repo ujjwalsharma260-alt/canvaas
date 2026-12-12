@@ -457,6 +457,14 @@
                 </Border>
             </Canvas>
 
+            <!-- ===== PDF background preparation status ===== -->
+            <Border x:Name="PdfWarmBorder" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                    Margin="6,0,0,6" Background="#EEFFFFFF" BorderBrush="#C0C0C0" BorderThickness="1"
+                    CornerRadius="6" Padding="9,3" Visibility="Collapsed"
+                    IsHitTestVisible="False" Panel.ZIndex="90">
+                <TextBlock x:Name="PdfWarmText" FontFamily="Segoe UI" FontSize="11" Foreground="#333333"/>
+            </Border>
+
             <!-- ===== Bottom-right page + zoom bar ===== -->
             <Border x:Name="NavBar" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,6,6"
                     Background="#F3F3F3" BorderBrush="#B0B0B0" BorderThickness="1" Panel.ZIndex="90">

@@ -1,7 +1,7 @@
 # CANVAAS — FULL PROJECT CONTEXT (READ THIS FIRST)
 
 > **For any AI coding assistant:** this file is the single source of truth for the Canvaas project. Read all of it before changing anything. Keep it up to date: every ZIP/patch you deliver MUST include an updated copy of this file (sections 4, 5, 6, 10, 11 especially).
-> **Last updated:** 2026-12-12 by opencode (v0.5.6: lazy PDF pages, embed PDF once, off-thread render, LRU cache, prefetch). Update this line every time.
+> **Last updated:** 2026-12-12 by opencode (v0.5.7: render each PDF page once, JPEG disk cache, one low-priority background worker, locked PDF page). Update this line every time.
 
 ---
 
@@ -62,6 +62,8 @@ Known trade-offs / risks to keep in mind:
 ---
 
 ## 5. Current status (UPDATE THIS)
+
+- **2026-12-12 (v0.5.7):** PDF pages render once and are cached on disk. `MainWindow.PdfPages.cs` now has a JPEG disk cache (`<notebook>.pdfcache`, key = PDF SHA-256 prefix + page + width + quality 88, 512 MB cap, oldest deleted first), a foreground load-or-render path (RAM → disk → render), and ONE `BelowNormal` worker thread that pre-renders remaining pages nearest-first, pauses ~650 ms after pen/mouse/wheel/zoom activity, and cancels on notebook close/new. A bottom-left "Preparing pages X/Y" badge shows progress. Every unrendered page shows a white `PdfPlaceholder` bitmap, never black. Default raster is `DefaultPdfRenderWidth = 1700` (single constant) with `HighQuality` scaling; zooming in re-renders only the visible page at 2200/2800/3400 and zooming out drops back to the 1700 bitmap. RAM keeps 6 pages / 220 MB and only ±2 pages attached to elements. PDF pages are locked: `StylePdfImage` sets `IsHitTestVisible=false`; `IsLockedPdfElement` excludes them from click-select, lasso, Select All, Delete, and Clear page. `.pdfcache` folders are excluded from `DirectoryCopy` backups. Files changed: MainWindow.PdfPages.cs, MainWindow.xaml.cs, MainWindow.Export.cs, MainWindow.xaml, Canvaas.csproj, CHANGELOG.md, CONTEXT.md. Needed next: user hand test on a 200+ page PDF (first pass speed, jump-back, reopen, lock, sharpness); if the first background pass must be faster than ~2 s for 200 pages, switch the renderer to PDFium (option 10).
 
 - **2026-12-12 (v0.5.6):** Lazy PDF pages (option A). Import now stores the PDF bytes once (new `MainWindow.PdfPages.cs`, `PdfPageSource`), creates `NotebookPage`s with `PdfEntry`/`PdfPageIndex` and an `Image` with no `Source`, and rasterises only when the page is shown (`EnsurePdfPageRendered`). Rendering + PNG decode + `Freeze()` run inside `Task.Run`; an LRU cache (12 pages / 300 MB) plus `TrimPdfElementSources` keep memory bounded; neighbours (+1, +2, −1) are prefetched; zoom re-renders after a 220 ms debounce. File format bumped to 8: `pdfpage` element manifests point into `pdfs/<guid>.pdf` stored once with `CompressionLevel.NoCompression`; old image-based PDF pages still load unchanged. `RenderPdfBytesAsync` and the 1.6 GB clamp removed. `EnsurePdfPageForExport` renders unviewed pages before PNG/PDF export. Measured on a real 542-page / 21 MB PDF: load from memory 681–815 ms, page sizes 9 ms, render+decode 900 px ≈ 212 ms, 1400 px ≈ 347 ms (WinRT is the bottleneck; parallelism gave no gain). Build 0 errors. Files changed: MainWindow.PdfPages.cs (new), MainWindow.xaml.cs, MainWindow.Export.cs, CHANGELOG.md, CONTEXT.md. Needed next: user hand test with a long PDF; consider PDFium (option 10) if page-turn latency must drop below ~200 ms.
 

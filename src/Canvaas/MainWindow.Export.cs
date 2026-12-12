@@ -160,8 +160,10 @@ public partial class MainWindow
                 {
                     Width = m.Width > 0 ? m.Width : 800,
                     Height = m.Height > 0 ? m.Height : 1100,
-                    Stretch = Stretch.Uniform
+                    Stretch = Stretch.Uniform,
+                    Source = PdfPlaceholder
                 };
+                StylePdfImage(pdfImg);
                 InkCanvas.SetLeft(pdfImg, m.Left);
                 InkCanvas.SetTop(pdfImg, m.Top);
                 page.Elements.Add(pdfImg);
@@ -759,7 +761,7 @@ public partial class MainWindow
         }
         notesSection.Children.Add(gridRow);
 
-        notesSection.Children.Add(Section("Sharpness when you zoom in"));
+        notesSection.Children.Add(Section("Page sharpness"));
         var sharpRow = new StackPanel { Orientation = Orientation.Horizontal };
         string[] sharpNames = { "Standard", "2x sharper", "3x sharper", "4x sharper" };
         var sharpBtns = new List<RadioButton>();
@@ -778,7 +780,7 @@ public partial class MainWindow
         notesSection.Children.Add(sharpRow);
         notesSection.Children.Add(new TextBlock
         {
-            Text = "Pages are rendered only when you open them, so this only affects sharpness on screen. Long PDFs stay fast.",
+            Text = "Pages are prepared in the background after inserting. Sharper pages look better but take a little longer the first time; after that they are cached next to the notebook.",
             FontSize = 11,
             Foreground = Brushes.Gray,
             TextWrapping = TextWrapping.Wrap,
@@ -837,8 +839,9 @@ public partial class MainWindow
         if (dlg.ShowDialog(this) != true) return;
         var opt = AskSpreadOptions();
         if (opt is null) return;
-        // Sharpness only caps the on-demand render width. Nothing is rendered up front.
-        int[] widths = { 1200, 1600, 2400, 3200 };
+        // Sharpness sets the default on-screen raster width. Nothing is
+        // rendered up front; the worker fills pages in the background.
+        int[] widths = { 1200, 1700, 2400, 3200 };
         _pdfMaxRenderWidth = widths[Math.Clamp(opt.Sharpness - 1, 0, 3)];
 
         try
@@ -851,9 +854,10 @@ public partial class MainWindow
             var source = new PdfPageSource
             {
                 EntryName = "pdfs/" + Guid.NewGuid().ToString("N") + ".pdf",
-                Bytes = pdfBytes
+                Bytes = pdfBytes,
+                Hash = ComputePdfHash(pdfBytes)
             };
-            var doc = await Task.Run(() => LoadPdfDocAsync(source));
+            var doc = await Task.Run(() => LoadPdfDocAsync(source, false));
             if (doc is null || doc.PageCount == 0)
             {
                 MessageBox.Show(this,
@@ -871,6 +875,10 @@ public partial class MainWindow
             }
 
             _pdfSources[source.EntryName] = source;
+            _pdfWarmFinished = false;
+            _pdfWarmTotal = 0;
+            _pdfWarmDone = 0;
+            _pdfWarmAttempted.Clear();
 
             var cur = CurrentPage;
             int originalIndex = _currentPageIndex;
@@ -909,10 +917,15 @@ public partial class MainWindow
                     PdfEntry = source.EntryName,
                     PdfPageIndex = i
                 };
-                // No Source yet: the page is rasterised the moment it is shown.
-                var img = new Image { Width = tw, Height = th, Stretch = Stretch.Uniform };
-                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.LowQuality);
-                RenderOptions.SetEdgeMode(img, EdgeMode.Aliased);
+                // No bitmap yet: a white paper placeholder until it renders.
+                var img = new Image
+                {
+                    Width = tw,
+                    Height = th,
+                    Stretch = Stretch.Uniform,
+                    Source = PdfPlaceholder
+                };
+                StylePdfImage(img);
 
                 InkCanvas.SetLeft(img, leftOffset);
                 InkCanvas.SetTop(img, 0);

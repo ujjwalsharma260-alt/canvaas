@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.5.7
+
+### Changed
+- **Each PDF page is now rendered once, ever.** Rendered pages are saved as JPEG (quality 88) in a `<notebook>.pdfcache` folder next to the notebook, keyed by PDF hash + page + width. Reopening a notebook reuses them, so jumping back to a page you already read is a few milliseconds — no re-processing, no black flash.
+- **Background pre-render, gentle on the laptop.** After a PDF is inserted the visible page is drawn first; then ONE worker thread at `BelowNormal` priority renders the remaining pages outward from where you are reading (nearest first). It pauses while you write, scroll, zoom or move the pen, and resumes about half a second after you stop.
+- **"Preparing pages X/Y" indicator** appears in the bottom-left while the background pass runs. It is click-through and disappears when done.
+- **White paper placeholder instead of black.** Any page that is not ready (or has been dropped from RAM) shows a white page, never the dark canvas.
+- **Sharper pages by default.** The normal raster is now 1700 px wide (one constant, `DefaultPdfRenderWidth`) with high-quality scaling. Zooming in re-renders only the visible page at 2200/2800/3400 px after the gesture settles; zooming back out swaps it for the normal-sized bitmap.
+- **RAM stays small.** Only 6 decoded pages are kept (220 MB cap), and only pages within ±2 of the reader stay attached to the page. Everything else is reloaded from disk instead of re-rendered.
+- **The PDF page is locked in place.** It is no longer selectable, movable, resizable or deletable with the selection tool, lasso, Select All, Clear page or the Delete key. Pen and eraser strokes still work on top of it, and it stays locked after saving/reopening.
+- **The disk cache is capped at 512 MB** and prunes the oldest pages first. `.pdfcache` folders are skipped by the rolling backup so they cannot bloat it.
+
+### Fixed
+- Going back to an early page no longer shows "still processing" and a black area.
+- Old notebooks still open normally; PDF pages from older versions are stored as ordinary images and are untouched.
+
 ## v0.5.6
 
 ### Changed

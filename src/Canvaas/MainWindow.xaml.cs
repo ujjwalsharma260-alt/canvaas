@@ -224,6 +224,7 @@ public partial class MainWindow : Window
         public int PdfPageIndex { get; set; }
         public Image? PdfImage { get; set; }
         public int PdfRenderedWidth { get; set; }
+        public int PdfRenderPendingWidth { get; set; }
         public int PdfRenderToken { get; set; }
         public double ViewZoom { get; set; } = 1.0;
         public double ViewPanX { get; set; } = double.NaN;
@@ -2843,6 +2844,7 @@ public partial class MainWindow : Window
     private void ApplyView()
     {
         if (ViewTransform is null) return;
+        MarkPdfUserActivity();
         ViewTransform.Matrix = new Matrix(_viewZoom, 0, 0, _viewZoom, _viewPanX, _viewPanY);
         if (ZoomText is not null)
             ZoomText.Text = $"{(int)Math.Round(_viewZoom * 100)}%";
@@ -2952,6 +2954,7 @@ public partial class MainWindow : Window
 
     private void CanvasHostBorder_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
+        MarkPdfUserActivity();
         if (CanvasHostBorder is null) return;
         if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
         {
@@ -3005,9 +3008,10 @@ public partial class MainWindow : Window
         if (CurrentPage.ViewInitialized) RestoreViewFromPage();
         else CenterViewOnCanvas();
 
-        // PDF pages are rasterised lazily: draw this one now, warm its neighbours.
+        // PDF pages are rasterised lazily: draw this one now, then let the
+        // single low-priority worker fill the remaining pages outward.
         EnsurePdfPageRendered(CurrentPage);
-        PrefetchPdfNeighbors();
+        StartPdfWarmWorker();
 
         RebuildHollowRingCursor();
         UpdateCursor();
@@ -3602,6 +3606,7 @@ public partial class MainWindow : Window
     private void CanvasHostBorder_PreviewMouseMove(object sender, MouseEventArgs e)
     {
         if (CanvasHostBorder is null) return;
+        MarkPdfUserActivity();
         var screenPt = e.GetPosition(CanvasHostBorder);
 
         if (_resizingHandle) { UpdateResize(ScreenToWorld(screenPt)); e.Handled = true; return; }
@@ -3687,6 +3692,7 @@ public partial class MainWindow : Window
 
     private void CanvasHostBorder_PreviewStylusMove(object sender, StylusEventArgs e)
     {
+        MarkPdfUserActivity();
         if (_panning && _tool == ToolMode.Hand && CanvasHostBorder is not null)
             PanTo(e.GetPosition(CanvasHostBorder));
     }
@@ -3705,6 +3711,7 @@ public partial class MainWindow : Window
 
     private void CanvasHostBorder_PreviewTouchMove(object sender, TouchEventArgs e)
     {
+        MarkPdfUserActivity();
         if (_panning && _panTouchId == e.TouchDevice.Id && CanvasHostBorder is not null)
             PanTo(e.GetTouchPoint(CanvasHostBorder).Position);
     }
@@ -3807,6 +3814,7 @@ public partial class MainWindow : Window
         foreach (var child in InkArea.Children)
         {
             if (child is not FrameworkElement fe) continue;
+            if (IsLockedPdfElement(fe)) continue; // PDF pages are background, not items
             double l = InkCanvas.GetLeft(fe), t = InkCanvas.GetTop(fe);
             if (double.IsNaN(l) || double.IsNaN(t)) continue;
             double cx = l + (fe.ActualWidth > 0 ? fe.ActualWidth / 2 : 60);
@@ -4054,6 +4062,8 @@ public partial class MainWindow : Window
             var removed = new List<UIElement>(_selectedElements);
             foreach (var el in removed)
             {
+                // The PDF page is part of the background and cannot be deleted.
+                if (IsLockedPdfElement(el)) continue;
                 if (InkArea.Children.Contains(el)) InkArea.Children.Remove(el);
                 if (CurrentPage.Elements.Contains(el)) CurrentPage.Elements.Remove(el);
             }
@@ -4739,7 +4749,7 @@ public partial class MainWindow : Window
         InkArea.Select(InkArea.Strokes);
         _selectedElements.Clear();
         foreach (var c in InkArea.Children)
-            if (c is FrameworkElement fe) _selectedElements.Add(fe);
+            if (c is FrameworkElement fe && !IsLockedPdfElement(fe)) _selectedElements.Add(fe);
         UpdateElementSelectionVisuals();
         RebuildResizeHandles();
         StatusText.Text = $"Selected all {InkArea.Strokes.Count} stroke(s) and {_selectedElements.Count} item(s).";
@@ -4769,7 +4779,7 @@ public partial class MainWindow : Window
             InkArea.Strokes.Clear();
             var toRemove = new List<UIElement>();
             foreach (var c in InkArea.Children)
-                if (c is UIElement uie) toRemove.Add(uie);
+                if (c is UIElement uie && !IsLockedPdfElement(uie)) toRemove.Add(uie);
             foreach (var el in toRemove)
             {
                 InkArea.Children.Remove(el);
@@ -4882,6 +4892,7 @@ public partial class MainWindow : Window
     // =====================================================================
     private void Strokes_Changed(object? sender, StrokeCollectionChangedEventArgs e)
     {
+        MarkPdfUserActivity();
         if (_applyingHistory) return;
         _undo.Push(new StrokeChange(new StrokeCollection(e.Added), new StrokeCollection(e.Removed)));
         _redo.Clear();
@@ -5097,6 +5108,7 @@ public partial class MainWindow : Window
         try
         {
             ResetPdfSources();
+            _pdfCacheBasePath = path; // cache folder belongs to the file being opened
             using var fileStream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             using var zip = new ZipArchive(fileStream, ZipArchiveMode.Read);
             var manifestEntry = zip.GetEntry(ManifestEntryName) ?? throw new InvalidDataException("Not a Canvaas note.");
@@ -5160,6 +5172,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            _pdfCacheBasePath = null;
             MessageBox.Show(this, "Could not open.\n\n" + ex.Message, "Open failed", MessageBoxButton.OK, MessageBoxImage.Error);
             return false;
         }
@@ -5168,6 +5181,7 @@ public partial class MainWindow : Window
         _currentPageIndex = loadedCurrentPage;
         LoadCurrentPageIntoCanvas();
         _currentPath = path;
+        _pdfCacheBasePath = null;
         _dirty = false;
         UpdateTitle();
         StatusText.Text = $"Opened: {path}";
@@ -5179,6 +5193,7 @@ public partial class MainWindow : Window
     // =====================================================================
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
+        StopPdfWarmWorker();
         // Save the current notebook if dirty (auto-save on close)
         if (_dirty && _currentPath is not null)
         {
@@ -5555,6 +5570,7 @@ public partial class MainWindow : Window
         foreach (var child in InkArea.Children)
         {
             if (child is not FrameworkElement fe) continue;
+            if (IsLockedPdfElement(fe)) continue; // PDF pages are background, not items
             double l = InkCanvas.GetLeft(fe), t = InkCanvas.GetTop(fe);
             if (double.IsNaN(l) || double.IsNaN(t)) continue;
             double w = fe.ActualWidth > 0 ? fe.ActualWidth : 100;
@@ -6557,6 +6573,8 @@ public partial class MainWindow : Window
         {
             foreach (var subDir in dir.GetDirectories())
             {
+                // Rendered PDF pages are a rebuildable cache, never user data.
+                if (subDir.Name.EndsWith(".pdfcache", StringComparison.OrdinalIgnoreCase)) continue;
                 var newSubDir = System.IO.Path.Combine(targetDir, subDir.Name);
                 DirectoryCopy(subDir.FullName, newSubDir, copySubDirs);
             }
