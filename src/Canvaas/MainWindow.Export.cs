@@ -37,6 +37,8 @@ public partial class MainWindow
         public double MinHeight { get; set; }
         public bool VCenter { get; set; }
         public string? ImageEntry { get; set; }
+        public string? PdfEntry { get; set; }
+        public int PdfPageIndex { get; set; }
     }
 
     private static string BrushToHex(Brush? b)
@@ -98,6 +100,14 @@ public partial class MainWindow
                 m.MinHeight = tb.MinHeight;
                 m.VCenter = tb.VerticalContentAlignment == VerticalAlignment.Center;
             }
+            // A lazily rendered PDF page is stored as a pointer into the
+            // embedded PDF, never re-encoded as a PNG.
+            else if (page.PdfEntry is not null && ReferenceEquals(fe, page.PdfImage))
+            {
+                m.Type = "pdfpage";
+                m.PdfEntry = page.PdfEntry;
+                m.PdfPageIndex = page.PdfPageIndex;
+            }
             else if (fe is Image img && img.Source is BitmapSource bs)
             {
                 m.Type = "image";
@@ -140,6 +150,22 @@ public partial class MainWindow
                 InkCanvas.SetLeft(tb, m.Left);
                 InkCanvas.SetTop(tb, m.Top);
                 page.Elements.Add(tb);
+            }
+            else if (m.Type == "pdfpage" && !string.IsNullOrEmpty(m.PdfEntry))
+            {
+                RegisterPdfEntryFromZip(zip, m.PdfEntry);
+                page.PdfEntry = m.PdfEntry;
+                page.PdfPageIndex = m.PdfPageIndex;
+                var pdfImg = new Image
+                {
+                    Width = m.Width > 0 ? m.Width : 800,
+                    Height = m.Height > 0 ? m.Height : 1100,
+                    Stretch = Stretch.Uniform
+                };
+                InkCanvas.SetLeft(pdfImg, m.Left);
+                InkCanvas.SetTop(pdfImg, m.Top);
+                page.Elements.Add(pdfImg);
+                page.PdfImage = pdfImg;
             }
             else if (m.Type == "image" && !string.IsNullOrEmpty(m.ImageEntry))
             {
@@ -270,6 +296,7 @@ public partial class MainWindow
     private void ExportPageToPng(NotebookPage page, string path)
     {
         SyncCurrentElements();
+        EnsurePdfPageForExport(page);
         var world = ContentBounds(page);
         double scale = 2.0;
         const double maxPx = 8000;
@@ -516,6 +543,7 @@ public partial class MainWindow
     private void WritePdf(string filePath)
     {
         SyncCurrentElements();
+        foreach (var p in _pages) EnsurePdfPageForExport(p);
         var doc = new PdfDoc();
         doc.Header();
         int pagesNum = doc.Reserve();
@@ -731,7 +759,7 @@ public partial class MainWindow
         }
         notesSection.Children.Add(gridRow);
 
-        notesSection.Children.Add(Section("Page sharpness (when you zoom in)"));
+        notesSection.Children.Add(Section("Sharpness when you zoom in"));
         var sharpRow = new StackPanel { Orientation = Orientation.Horizontal };
         string[] sharpNames = { "Standard", "2x sharper", "3x sharper", "4x sharper" };
         var sharpBtns = new List<RadioButton>();
@@ -750,7 +778,7 @@ public partial class MainWindow
         notesSection.Children.Add(sharpRow);
         notesSection.Children.Add(new TextBlock
         {
-            Text = "Sharper pages use more memory. Long PDFs are limited automatically.",
+            Text = "Pages are rendered only when you open them, so this only affects sharpness on screen. Long PDFs stay fast.",
             FontSize = 11,
             Foreground = Brushes.Gray,
             TextWrapping = TextWrapping.Wrap,
@@ -803,62 +831,30 @@ public partial class MainWindow
         return ok ? result : null;
     }
 
-    private static async System.Threading.Tasks.Task<(List<byte[]> Pages, int UsedWidth)> RenderPdfBytesAsync(string path, int width)
-    {
-        var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(path);
-        var doc = await global::Windows.Data.Pdf.PdfDocument.LoadFromFileAsync(file);
-        double budget = 1.6e9;
-        int cap = (int)Math.Sqrt(budget / (Math.Max(1u, doc.PageCount) * 1.45 * 4.0));
-        int used = Math.Max(1000, Math.Min(width, cap));
-        var result = new List<byte[]>();
-        for (uint i = 0; i < doc.PageCount; i++)
-        {
-            using var page = doc.GetPage(i);
-            using var stream = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
-            var options = new global::Windows.Data.Pdf.PdfPageRenderOptions { DestinationWidth = (uint)used };
-            await page.RenderToStreamAsync(stream, options);
-            using var input = stream.GetInputStreamAt(0);
-            using var reader = new global::Windows.Storage.Streams.DataReader(input);
-            await reader.LoadAsync((uint)stream.Size);
-            var bytes = new byte[stream.Size];
-            reader.ReadBytes(bytes);
-            result.Add(bytes);
-        }
-        return (result, used);
-    }
-
     private async void ImportPdf_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new OpenFileDialog { Filter = "PDF files (*.pdf)|*.pdf", Title = "Insert PDF" };
         if (dlg.ShowDialog(this) != true) return;
         var opt = AskSpreadOptions();
         if (opt is null) return;
-        // 1200 is still perfectly sharp on screen, but uses 50% less memory and renders twice as fast
+        // Sharpness only caps the on-demand render width. Nothing is rendered up front.
         int[] widths = { 1200, 1600, 2400, 3200 };
-        int wanted = widths[Math.Clamp(opt.Sharpness - 1, 0, 3)];
+        _pdfMaxRenderWidth = widths[Math.Clamp(opt.Sharpness - 1, 0, 3)];
 
         try
         {
             Mouse.OverrideCursor = Cursors.Wait;
-            StatusText.Text = "Reading the PDF... this can take a moment.";
+            StatusText.Text = "Reading the PDF...";
+
             string pdfPath = dlg.FileName;
-
-            // Step 1: WinRT PDF rendering on a background thread.
-            // Do NOT create WPF objects (BitmapImage) on that thread.
-            List<byte[]> rawBytes;
-            int used;
-            try
+            byte[] pdfBytes = await Task.Run(() => File.ReadAllBytes(pdfPath));
+            var source = new PdfPageSource
             {
-                (rawBytes, used) = await System.Threading.Tasks.Task.Run(
-                    () => RenderPdfBytesAsync(pdfPath, wanted));
-            }
-            catch
-            {
-                rawBytes = new List<byte[]>();
-                used = 0;
-            }
-
-            if (rawBytes.Count == 0)
+                EntryName = "pdfs/" + Guid.NewGuid().ToString("N") + ".pdf",
+                Bytes = pdfBytes
+            };
+            var doc = await Task.Run(() => LoadPdfDocAsync(source));
+            if (doc is null || doc.PageCount == 0)
             {
                 MessageBox.Show(this,
                     "Could not read this PDF.\n\nYou need Windows 10 or later. If the PDF is protected with a password, remove the password first.",
@@ -866,19 +862,15 @@ public partial class MainWindow
                 return;
             }
 
-            // Step 2: back on the UI thread — build BitmapImages from the raw bytes.
-            var pages = new List<BitmapSource>();
-            foreach (var bytes in rawBytes)
+            // Page sizes only — no rasterisation yet.
+            var sizes = new List<(double W, double H)>((int)doc.PageCount);
+            for (uint i = 0; i < doc.PageCount; i++)
             {
-                var bmp = new BitmapImage();
-                bmp.BeginInit();
-                bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.StreamSource = new MemoryStream(bytes);
-                bmp.EndInit();
-                bmp.Freeze();
-                PngCache.AddOrUpdate(bmp, bytes);
-                pages.Add(bmp);
+                using var p = doc.GetPage(i);
+                sizes.Add((p.Size.Width, p.Size.Height));
             }
+
+            _pdfSources[source.EntryName] = source;
 
             var cur = CurrentPage;
             int originalIndex = _currentPageIndex;
@@ -889,10 +881,9 @@ public partial class MainWindow
                 3 => PageTemplate.Grid,
                 _ => PageTemplate.Blank
             };
-            for (int i = 0; i < pages.Count; i++)
+            for (int i = 0; i < sizes.Count; i++)
             {
-                var bmp = pages[i];
-                double aspect = bmp.PixelWidth / (double)bmp.PixelHeight;
+                double aspect = sizes[i].W / Math.Max(1.0, sizes[i].H);
                 double tw = opt.PdfOnly
                     ? Math.Clamp(A4Height * aspect, 400, 4000)   // keep the page A4-tall, width from its shape
                     : Math.Clamp(A4Height * aspect, 600, 1500);
@@ -914,18 +905,19 @@ public partial class MainWindow
                     PatternThickness = cur.PatternThickness,
                     PatternDotSize = cur.PatternDotSize,
                     WorldWidth = totalWidth,
-                    WorldHeight = th
+                    WorldHeight = th,
+                    PdfEntry = source.EntryName,
+                    PdfPageIndex = i
                 };
-                var img = new Image { Source = bmp, Width = tw, Height = th, Stretch = Stretch.Uniform };
-                
-                // MAGIC FIX: This tells WPF to render the images using fast math instead of high-quality math.
-                // Pen strokes and dragging will be buttery smooth.
+                // No Source yet: the page is rasterised the moment it is shown.
+                var img = new Image { Width = tw, Height = th, Stretch = Stretch.Uniform };
                 RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.LowQuality);
                 RenderOptions.SetEdgeMode(img, EdgeMode.Aliased);
 
                 InkCanvas.SetLeft(img, leftOffset);
                 InkCanvas.SetTop(img, 0);
                 np.Elements.Add(img);
+                np.PdfImage = img;
                 
                 if (opt.Divider)
                 {
@@ -961,8 +953,8 @@ public partial class MainWindow
             LoadCurrentPageIntoCanvas();
             MarkDirty();
             StatusText.Text = opt.PdfOnly
-                ? "Inserted " + pages.Count + " PDF page(s) full width. Use the arrows to move between pages."
-                : "Inserted " + pages.Count + " PDF page(s) with notes space. Use the arrows to move between pages.";
+                ? "Inserted " + sizes.Count + " PDF page(s) full width. Pages render as you open them."
+                : "Inserted " + sizes.Count + " PDF page(s) with notes space. Pages render as you open them.";
             if (_currentLibraryEntry is not null)
             {
                 _currentLibraryEntry.HasPdf = true;

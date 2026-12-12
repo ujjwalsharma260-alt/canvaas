@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.5.6
+
+### Changed
+- **PDF pages now load lazily** - importing no longer rasterises every page up front. The PDF is embedded once in the notebook and a page is rendered only when it is shown, so a 200-page textbook opens in about half a second instead of a minute, and memory stays around 100 MB instead of ~1.5 GB.
+- **Page rendering happens off the UI thread** - WinRT rasterising, PNG decoding and `Freeze()` all run on the thread pool, so the app never freezes during import or page turns.
+- **Pages render at the size actually on screen** (900–3600 px buckets, capped by the "Sharpness" choice) instead of a fixed 1200–3200 px; zooming in re-renders only the visible page at a sharper bucket after the gesture settles.
+- **Neighbour pages are prefetched** (+1, +2, −1) and an LRU cache keeps the last 12 decoded pages; pages far from the reader drop their bitmap.
+- **Notebook file stores the original PDF once** (`pdfs/<id>.pdf`, no compression) instead of one PNG per page, so saving is fast and the file stays close to the PDF's own size.
+
+### Fixed
+- **"Insert PDF" no longer silently degrades quality** - the old 1.6 GB memory cap that quietly lowered sharpness for long PDFs is gone.
+- **PNG/PDF export renders any PDF page that has not been viewed yet** before drawing it.
+
 ## v0.5.5
 
 ### Fixed

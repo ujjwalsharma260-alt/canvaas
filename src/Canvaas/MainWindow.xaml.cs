@@ -24,7 +24,7 @@ namespace Canvaas;
 
 public partial class MainWindow : Window
 {
-    private const int CurrentFormatVersion = 7;
+    private const int CurrentFormatVersion = 8;
     private const string FileExtension = ".canvaas";
     private const string FileFilter = "Canvaas note (*.canvaas)|*.canvaas";
     private const string ManifestEntryName = "manifest.json";
@@ -218,6 +218,13 @@ public partial class MainWindow : Window
         public double PatternDotSize { get; set; } = 1.2;
         public double WorldWidth { get; set; } = InfiniteSize;
         public double WorldHeight { get; set; } = InfiniteSize;
+
+        // Lazily rendered PDF page (see MainWindow.PdfPages.cs).
+        public string? PdfEntry { get; set; }
+        public int PdfPageIndex { get; set; }
+        public Image? PdfImage { get; set; }
+        public int PdfRenderedWidth { get; set; }
+        public int PdfRenderToken { get; set; }
         public double ViewZoom { get; set; } = 1.0;
         public double ViewPanX { get; set; } = double.NaN;
         public double ViewPanY { get; set; } = double.NaN;
@@ -2849,6 +2856,7 @@ public partial class MainWindow : Window
         }
 
         SaveCurrentViewToPage();
+        SchedulePdfSharpening(); // sharper raster when zoom settles
         ScheduleRebuildEdgeButtons();
         RebuildResizeHandles();
     }
@@ -2985,6 +2993,7 @@ public partial class MainWindow : Window
         foreach (var el2 in CurrentPage.Elements) InkArea.Children.Add(el2);
         _displayedPage = CurrentPage;
 
+        TrimPdfElementSources();
         ApplyWorldSizeToCanvas();
         _undo.Clear();
         _redo.Clear();
@@ -2995,6 +3004,10 @@ public partial class MainWindow : Window
 
         if (CurrentPage.ViewInitialized) RestoreViewFromPage();
         else CenterViewOnCanvas();
+
+        // PDF pages are rasterised lazily: draw this one now, warm its neighbours.
+        EnsurePdfPageRendered(CurrentPage);
+        PrefetchPdfNeighbors();
 
         RebuildHollowRingCursor();
         UpdateCursor();
@@ -4944,6 +4957,7 @@ public partial class MainWindow : Window
     private void New_Executed(object sender, ExecutedRoutedEventArgs e)
     {
         if (!ConfirmDiscardChanges()) return;
+        ResetPdfSources();
         _pages.Clear();
         _pages.Add(NewStyledPage());
         _currentPageIndex = 0;
@@ -5033,6 +5047,17 @@ public partial class MainWindow : Window
                     using var imageStream = imageEntry.Open();
                     imageStream.Write(blob.Value, 0, blob.Value.Length);
                 }
+
+                // Embedded PDFs are written once, never as one PNG per page.
+                var writtenPdfs = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var page in _pages)
+                {
+                    if (page.PdfEntry is null || !writtenPdfs.Add(page.PdfEntry)) continue;
+                    if (!_pdfSources.TryGetValue(page.PdfEntry, out var src) || src.Bytes is null) continue;
+                    var pdfEntry = zip.CreateEntry(page.PdfEntry, CompressionLevel.NoCompression);
+                    using var pdfStream = pdfEntry.Open();
+                    pdfStream.Write(src.Bytes, 0, src.Bytes.Length);
+                }
                 var manifestEntry = zip.CreateEntry(ManifestEntryName);
                 using (var entryStream = manifestEntry.Open())
                     JsonSerializer.Serialize(entryStream, manifest, JsonOptions);
@@ -5071,6 +5096,7 @@ public partial class MainWindow : Window
         int loadedCurrentPage = 0;
         try
         {
+            ResetPdfSources();
             using var fileStream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             using var zip = new ZipArchive(fileStream, ZipArchiveMode.Read);
             var manifestEntry = zip.GetEntry(ManifestEntryName) ?? throw new InvalidDataException("Not a Canvaas note.");
@@ -6813,6 +6839,7 @@ public partial class MainWindow : Window
         entry.FileName = entry.Id + FileExtension;
         // Create the actual .canvaas file immediately (no phantom cards)
         var path = System.IO.Path.Combine(_libraryRoot, entry.FileName);
+        ResetPdfSources();
         _pages.Clear();
         _pages.Add(NewStyledPage());
         _currentPageIndex = 0;
@@ -6942,6 +6969,7 @@ public partial class MainWindow : Window
     private void OpenLibraryEntry(LibraryEntry entry)
     {
         if (!ConfirmDiscardChanges()) return;
+        ResetPdfSources();
         var path = System.IO.Path.Combine(_libraryRoot, entry.FileName);
         if (!System.IO.File.Exists(path))
         {
