@@ -615,6 +615,7 @@ public partial class MainWindow
     private sealed class SpreadOptions
     {
         public double NotesFactor = 1.3;
+        public bool PdfOnly = false; // true = PDF fills the page, no notes space at all
         public int GridMode;        // 0 plain, 1 dots, 2 lines, 3 squares
         public bool Divider = true;
         public bool BothSides = false;
@@ -627,7 +628,7 @@ public partial class MainWindow
         bool ok = false;
         var win = new Window
         {
-            Title = "Insert PDF: textbook page + notes space",
+            Title = "Insert PDF",
             Owner = this,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             SizeToContent = SizeToContent.WidthAndHeight,
@@ -646,10 +647,41 @@ public partial class MainWindow
 
         panel.Children.Add(new TextBlock
         {
-            Text = "Each PDF page goes on the left. The space on its right is yours for notes.",
+            Text = "Choose how the PDF page should sit on your notebook page.",
             TextWrapping = TextWrapping.Wrap,
             MaxWidth = 440,
             Margin = new Thickness(0, 0, 0, 6)
+        });
+
+        var layoutRow = new StackPanel { Orientation = Orientation.Horizontal };
+        var notesModeBtn = new RadioButton
+        {
+            Content = "PDF page + notes space",
+            GroupName = "spreadLayout",
+            Margin = new Thickness(0, 0, 16, 0),
+            IsChecked = true
+        };
+        var pdfOnlyBtn = new RadioButton
+        {
+            Content = "PDF only (no notes space)",
+            GroupName = "spreadLayout"
+        };
+        layoutRow.Children.Add(notesModeBtn);
+        layoutRow.Children.Add(pdfOnlyBtn);
+        panel.Children.Add(layoutRow);
+
+        // Everything below only matters when the notes space is enabled.
+        var notesSection = new StackPanel();
+        panel.Children.Add(notesSection);
+        pdfOnlyBtn.Checked += (s, e) => notesSection.Visibility = Visibility.Collapsed;
+        notesModeBtn.Checked += (s, e) => notesSection.Visibility = Visibility.Visible;
+
+        notesSection.Children.Add(new TextBlock
+        {
+            Text = "Each PDF page goes on the left. The space on its right is yours for notes.",
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 440,
+            Margin = new Thickness(0, 10, 0, 6)
         });
 
         var widthLabel = new TextBlock { FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 0) };
@@ -665,8 +697,8 @@ public partial class MainWindow
         slider.ValueChanged += (s, e) =>
             widthLabel.Text = "Notes area width: " + slider.Value.ToString("0.0") + "x the textbook page";
         widthLabel.Text = "Notes area width: " + slider.Value.ToString("0.0") + "x the textbook page";
-        panel.Children.Add(widthLabel);
-        panel.Children.Add(slider);
+        notesSection.Children.Add(widthLabel);
+        notesSection.Children.Add(slider);
 
         var presets = new StackPanel { Orientation = Orientation.Horizontal };
         void AddPreset(string text, double v)
@@ -679,9 +711,9 @@ public partial class MainWindow
         AddPreset("Fit a laptop screen", 1.3);
         AddPreset("Big", 1.8);
         AddPreset("Huge", 2.6);
-        panel.Children.Add(presets);
+        notesSection.Children.Add(presets);
 
-        panel.Children.Add(Section("Writing grid on the notes side"));
+        notesSection.Children.Add(Section("Writing grid on the notes side"));
         var gridRow = new StackPanel { Orientation = Orientation.Horizontal };
         string[] gridNames = { "Plain", "Dots", "Lines", "Squares" };
         var gridBtns = new List<RadioButton>();
@@ -697,9 +729,9 @@ public partial class MainWindow
             gridBtns.Add(rb);
             gridRow.Children.Add(rb);
         }
-        panel.Children.Add(gridRow);
+        notesSection.Children.Add(gridRow);
 
-        panel.Children.Add(Section("Page sharpness (when you zoom in)"));
+        notesSection.Children.Add(Section("Page sharpness (when you zoom in)"));
         var sharpRow = new StackPanel { Orientation = Orientation.Horizontal };
         string[] sharpNames = { "Standard", "2x sharper", "3x sharper", "4x sharper" };
         var sharpBtns = new List<RadioButton>();
@@ -715,8 +747,8 @@ public partial class MainWindow
             sharpBtns.Add(rb);
             sharpRow.Children.Add(rb);
         }
-        panel.Children.Add(sharpRow);
-        panel.Children.Add(new TextBlock
+        notesSection.Children.Add(sharpRow);
+        notesSection.Children.Add(new TextBlock
         {
             Text = "Sharper pages use more memory. Long PDFs are limited automatically.",
             FontSize = 11,
@@ -732,7 +764,7 @@ public partial class MainWindow
             IsChecked = false,
             Margin = new Thickness(0, 12, 0, 0)
         };
-        panel.Children.Add(bothSides);
+        notesSection.Children.Add(bothSides);
 
         var divider = new CheckBox
         {
@@ -740,7 +772,7 @@ public partial class MainWindow
             IsChecked = true,
             Margin = new Thickness(0, 8, 0, 0)
         };
-        panel.Children.Add(divider);
+        notesSection.Children.Add(divider);
 
         var buttons = new StackPanel
         {
@@ -752,11 +784,12 @@ public partial class MainWindow
         var cancelBtn = new Button { Content = "Cancel", MinWidth = 90, Padding = new Thickness(10, 4, 10, 4), IsCancel = true };
         okBtn.Click += (s, e) =>
         {
-            result.NotesFactor = slider.Value;
+            result.PdfOnly = pdfOnlyBtn.IsChecked == true;
+            result.NotesFactor = result.PdfOnly ? 0.0 : slider.Value;
             result.GridMode = Math.Max(0, gridBtns.FindIndex(r => r.IsChecked == true));
             result.Sharpness = Math.Max(0, sharpBtns.FindIndex(r => r.IsChecked == true)) + 1;
-            result.Divider = divider.IsChecked == true;
-            result.BothSides = bothSides.IsChecked == true;
+            result.Divider = !result.PdfOnly && divider.IsChecked == true;
+            result.BothSides = !result.PdfOnly && bothSides.IsChecked == true;
             ok = true;
             win.Close();
         };
@@ -849,7 +882,7 @@ public partial class MainWindow
 
             var cur = CurrentPage;
             int originalIndex = _currentPageIndex;
-            PageTemplate tpl = opt.GridMode switch
+            PageTemplate tpl = opt.PdfOnly ? PageTemplate.Blank : opt.GridMode switch
             {
                 1 => PageTemplate.Dot,
                 2 => PageTemplate.Ruled,
@@ -860,12 +893,16 @@ public partial class MainWindow
             {
                 var bmp = pages[i];
                 double aspect = bmp.PixelWidth / (double)bmp.PixelHeight;
-                double tw = Math.Clamp(A4Height * aspect, 600, 1500);
+                double tw = opt.PdfOnly
+                    ? Math.Clamp(A4Height * aspect, 400, 4000)   // keep the page A4-tall, width from its shape
+                    : Math.Clamp(A4Height * aspect, 600, 1500);
                 double th = tw / aspect;
 
                 // Calculate offset and total width based on the "Both Sides" toggle
                 double leftOffset = opt.BothSides ? (tw * opt.NotesFactor) : 0;
-                double totalWidth = opt.BothSides ? (tw + 2 * tw * opt.NotesFactor) : (tw * (1.0 + opt.NotesFactor));
+                double totalWidth = opt.PdfOnly
+                    ? tw
+                    : (opt.BothSides ? (tw + 2 * tw * opt.NotesFactor) : (tw * (1.0 + opt.NotesFactor)));
 
                 var np = new NotebookPage
                 {
@@ -923,7 +960,9 @@ public partial class MainWindow
             _currentPageIndex = originalIndex + 1;
             LoadCurrentPageIntoCanvas();
             MarkDirty();
-            StatusText.Text = "Inserted " + pages.Count + " PDF page(s) with notes space. Use the arrows to move between pages.";
+            StatusText.Text = opt.PdfOnly
+                ? "Inserted " + pages.Count + " PDF page(s) full width. Use the arrows to move between pages."
+                : "Inserted " + pages.Count + " PDF page(s) with notes space. Use the arrows to move between pages.";
             if (_currentLibraryEntry is not null)
             {
                 _currentLibraryEntry.HasPdf = true;
