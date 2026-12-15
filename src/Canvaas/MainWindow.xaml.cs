@@ -3780,15 +3780,18 @@ public partial class MainWindow : Window
 
     private void EndLasso()
     {
-        if (!_lassoActive) return;
-        _lassoActive = false;
-        if (CanvasHostBorder is not null && CanvasHostBorder.IsMouseCaptured)
-            CanvasHostBorder.ReleaseMouseCapture();
+        // Always attempt to remove the visual if it exists, regardless of active state
         if (_lassoVisual is not null)
         {
             if (_lassoVisual.Parent is Panel p) p.Children.Remove(_lassoVisual);
             _lassoVisual = null;
         }
+
+        if (!_lassoActive) return;
+        _lassoActive = false;
+        if (CanvasHostBorder is not null && CanvasHostBorder.IsMouseCaptured)
+            CanvasHostBorder.ReleaseMouseCapture();
+
         if (_lassoPointsScreen.Count < 3 || InkArea is null) return;
 
         var worldPoly = new List<Point>(_lassoPointsScreen.Count);
