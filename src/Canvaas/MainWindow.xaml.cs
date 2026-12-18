@@ -5474,10 +5474,21 @@ public partial class MainWindow : Window
         return SaveToFile(dialog.FileName);
     }
 
-    private bool SaveToFile(string path)
+    // A snapshot of everything needed to write a .canvaas file, taken on the
+    // UI thread. The slow part (zip compression, disk write, flush) can then
+    // run on a worker thread while the user keeps drawing.
+    private sealed class NoteSaveSnapshot
     {
-        foreach (var g in _collapsedGroups.ToList()) ExpandGroup(g);
+        public Manifest Manifest = null!;
+        public List<KeyValuePair<string, byte[]>> ImageBlobs = new();
+        public List<(string EntryName, BitmapSource Source)> DeferredImageBlobs = new();
+        public List<(string EntryName, byte[] Bytes)> PdfBlobs = new();
+        public List<(int Index, StrokeCollection Strokes)> InkCollections = new();
+    }
 
+    private NoteSaveSnapshot BuildSaveSnapshot()
+    {
+        var snapshot = new NoteSaveSnapshot();
         if (_pages.Count > 0 && InkArea is not null)
         {
             var oldPage = _pages[_currentPageIndex];
@@ -5486,78 +5497,110 @@ public partial class MainWindow : Window
                 if (c is UIElement uie) oldPage.Elements.Add(uie);
         }
 
-        string tempPath = path + ".tmp";
         var imageBlobs = new Dictionary<string, byte[]>();
+        var manifest = new Manifest
+        {
+            FormatVersion = CurrentFormatVersion,
+            App = "Canvaas",
+            AppVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "",
+            SavedAtUtc = DateTime.UtcNow.ToString("o"),
+            CurrentPageIndex = _currentPageIndex,
+            Pages = new List<PageManifest>()
+        };
+        foreach (var page in _pages)
+        {
+            manifest.Pages.Add(new PageManifest
+            {
+                BackgroundColor = $"#{page.BackgroundColor.R:X2}{page.BackgroundColor.G:X2}{page.BackgroundColor.B:X2}",
+                Template = page.Template.ToString(),
+                Spacing = page.Spacing,
+                Paper = page.Paper.ToString(),
+                WorldWidth = page.WorldWidth,
+                WorldHeight = page.WorldHeight,
+                PatternOpacity = page.PatternOpacity,
+                PatternThickness = page.PatternThickness,
+                PatternDotSize = page.PatternDotSize,
+                Elements = BuildElementManifests(page, _pages.IndexOf(page), imageBlobs, snapshot.DeferredImageBlobs)
+            });
+        }
+        snapshot.Manifest = manifest;
+        snapshot.ImageBlobs = new List<KeyValuePair<string, byte[]>>(imageBlobs);
+
+        // Embedded PDFs are written once, never as one PNG per page.
+        var writtenPdfs = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var page in _pages)
+        {
+            if (page.PdfEntry is null || !writtenPdfs.Add(page.PdfEntry)) continue;
+            if (!_pdfSources.TryGetValue(page.PdfEntry, out var src) || src.Bytes is null) continue;
+            snapshot.PdfBlobs.Add((page.PdfEntry, src.Bytes));
+        }
+
+        for (int i = 0; i < _pages.Count; i++)
+        {
+            if (_pages[i].Strokes.Count == 0) continue;
+            // Clone the strokes on the UI thread (cheap) so the slower
+            // serialization can happen on the save worker without racing
+            // with the user drawing.
+            snapshot.InkCollections.Add((i, _pages[i].Strokes.Clone()));
+        }
+        return snapshot;
+    }
+
+    private static void WriteSaveSnapshot(NoteSaveSnapshot snapshot, string tempPath)
+    {
+        using var fileStream = new FileStream(tempPath, FileMode.Create, FileAccess.Write);
+        using var zip = new ZipArchive(fileStream, ZipArchiveMode.Create);
+        foreach (var blob in snapshot.ImageBlobs)
+        {
+            var imageEntry = zip.CreateEntry(blob.Key);
+            using var imageStream = imageEntry.Open();
+            imageStream.Write(blob.Value, 0, blob.Value.Length);
+        }
+        foreach (var deferred in snapshot.DeferredImageBlobs)
+        {
+            // Done on the worker thread: the bitmap is frozen, so encoding
+            // it here never touches the UI thread.
+            var png = EncodePng(deferred.Source);
+            var imageEntry = zip.CreateEntry(deferred.EntryName);
+            using var imageStream = imageEntry.Open();
+            imageStream.Write(png, 0, png.Length);
+        }
+        foreach (var pdf in snapshot.PdfBlobs)
+        {
+            var pdfEntry = zip.CreateEntry(pdf.EntryName, CompressionLevel.NoCompression);
+            using var pdfStream = pdfEntry.Open();
+            pdfStream.Write(pdf.Bytes, 0, pdf.Bytes.Length);
+        }
+        var manifestEntry = zip.CreateEntry(ManifestEntryName);
+        using (var entryStream = manifestEntry.Open())
+            JsonSerializer.Serialize(entryStream, snapshot.Manifest, JsonOptions);
+
+        foreach (var ink in snapshot.InkCollections)
+        {
+            using var inkBuffer = new MemoryStream();
+            ink.Strokes.Save(inkBuffer);
+            var inkEntry = zip.CreateEntry(string.Format(PageEntryFormat, ink.Index));
+            using var entryStream = inkEntry.Open();
+            entryStream.Write(inkBuffer.GetBuffer(), 0, (int)inkBuffer.Length);
+        }
+    }
+
+    private bool SaveToFile(string path)
+    {
+        foreach (var g in _collapsedGroups.ToList()) ExpandGroup(g);
+
+        string tempPath = path + ".tmp";
         try
         {
-            using (var fileStream = new FileStream(tempPath, FileMode.Create, FileAccess.Write))
-            using (var zip = new ZipArchive(fileStream, ZipArchiveMode.Create))
-            {
-                var manifest = new Manifest
-                {
-                    FormatVersion = CurrentFormatVersion,
-                    App = "Canvaas",
-                    AppVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "",
-                    SavedAtUtc = DateTime.UtcNow.ToString("o"),
-                    CurrentPageIndex = _currentPageIndex,
-                    Pages = new List<PageManifest>()
-                };
-                foreach (var page in _pages)
-                {
-                    manifest.Pages.Add(new PageManifest
-                    {
-                        BackgroundColor = $"#{page.BackgroundColor.R:X2}{page.BackgroundColor.G:X2}{page.BackgroundColor.B:X2}",
-                        Template = page.Template.ToString(),
-                        Spacing = page.Spacing,
-                        Paper = page.Paper.ToString(),
-                        WorldWidth = page.WorldWidth,
-                        WorldHeight = page.WorldHeight,
-                        PatternOpacity = page.PatternOpacity,
-                        PatternThickness = page.PatternThickness,
-                        PatternDotSize = page.PatternDotSize,
-                        Elements = BuildElementManifests(page, _pages.IndexOf(page), imageBlobs)
-                    });
-                }
-                foreach (var blob in imageBlobs)
-                {
-                    var imageEntry = zip.CreateEntry(blob.Key);
-                    using var imageStream = imageEntry.Open();
-                    imageStream.Write(blob.Value, 0, blob.Value.Length);
-                }
-
-                // Embedded PDFs are written once, never as one PNG per page.
-                var writtenPdfs = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var page in _pages)
-                {
-                    if (page.PdfEntry is null || !writtenPdfs.Add(page.PdfEntry)) continue;
-                    if (!_pdfSources.TryGetValue(page.PdfEntry, out var src) || src.Bytes is null) continue;
-                    var pdfEntry = zip.CreateEntry(page.PdfEntry, CompressionLevel.NoCompression);
-                    using var pdfStream = pdfEntry.Open();
-                    pdfStream.Write(src.Bytes, 0, src.Bytes.Length);
-                }
-                var manifestEntry = zip.CreateEntry(ManifestEntryName);
-                using (var entryStream = manifestEntry.Open())
-                    JsonSerializer.Serialize(entryStream, manifest, JsonOptions);
-
-                for (int i = 0; i < _pages.Count; i++)
-                {
-                    if (_pages[i].Strokes.Count == 0) continue;
-                    using var inkBuffer = new MemoryStream();
-                    _pages[i].Strokes.Save(inkBuffer);
-                    inkBuffer.Position = 0;
-                    var inkEntry = zip.CreateEntry(string.Format(PageEntryFormat, i));
-                    using var entryStream = inkEntry.Open();
-                    inkBuffer.CopyTo(entryStream);
-                }
-            }
+            var snapshot = BuildSaveSnapshot();
+            WriteSaveSnapshot(snapshot, tempPath);
             ForceFlushToDisk(tempPath);
             File.Move(tempPath, path, overwrite: true);
         }
         catch (Exception ex)
         {
             TryDelete(tempPath);
-            if (!_suppressSaveDialogs)
-                MessageBox.Show(this, "Save failed.\n\n" + ex.Message, "Save failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(this, "Save failed.\n\n" + ex.Message, "Save failed", MessageBoxButton.OK, MessageBoxImage.Error);
             return false;
         }
         _currentPath = path;
@@ -5686,6 +5729,10 @@ public partial class MainWindow : Window
     private void MarkDirty()
     {
         _dirty = true;
+        // Bumped on every edit so autosave can skip unchanged work and wait
+        // for a quiet moment (debounce) instead of firing mid-stroke.
+        Interlocked.Increment(ref _editGeneration);
+        Interlocked.Exchange(ref _lastEditTicks, DateTime.UtcNow.Ticks);
         UpdateTitle();
         CommandManager.InvalidateRequerySuggested();
     }

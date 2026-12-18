@@ -2,6 +2,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Threading;
 
 namespace Canvaas;
@@ -9,6 +10,14 @@ namespace Canvaas;
 public partial class MainWindow
 {
     private static readonly TimeSpan AutosaveInterval = TimeSpan.FromSeconds(45);
+    private static readonly TimeSpan AutosaveQuietPeriod = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan AutosaveRetryDelay = TimeSpan.FromSeconds(2);
+
+    // Bumped by MarkDirty on every edit; autosave skips unchanged work and
+    // waits until input has been quiet for a moment (debounce).
+    private long _editGeneration;
+    private long _lastEditTicks;
+    private long _lastAutosavedGeneration = -1;
 
     private static string AutosaveDir
         => System.IO.Path.Combine(
@@ -28,8 +37,8 @@ public partial class MainWindow
         => System.IO.Path.Combine(AutosaveDir, "autosave.meta.json");
 
     private DispatcherTimer? _autosaveTimer;
-    private bool _isAutosaving;
-    private bool _suppressSaveDialogs;
+    private DispatcherTimer? _autosaveRetryTimer;
+    private volatile bool _isAutosaving;
     private bool _previousSessionCrashed;
 
     private sealed class AutosaveMeta
@@ -42,7 +51,12 @@ public partial class MainWindow
     {
         try { Directory.CreateDirectory(AutosaveDir); } catch { }
 
-        _autosaveTimer = new DispatcherTimer { Interval = AutosaveInterval };
+        // Background priority: WPF only runs this when no input or drawing
+        // work is waiting, so the timer never competes with the pen.
+        _autosaveTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = AutosaveInterval
+        };
         _autosaveTimer.Tick += (s, e) => AutosaveTick();
         _autosaveTimer.Start();
 
@@ -51,49 +65,107 @@ public partial class MainWindow
         try { File.WriteAllText(SessionMarkerPath, DateTime.UtcNow.ToString("o")); } catch { }
     }
 
+    private bool IsUserActivelyEditing()
+    {
+        if (_panning || _draggingSelection || _lassoActive) return true;
+        if (CanvasHostBorder is { IsMouseCaptured: true }) return true;
+        if (InkArea is { IsMouseCaptured: true }) return true;
+        if (Mouse.LeftButton == MouseButtonState.Pressed ||
+            Mouse.RightButton == MouseButtonState.Pressed ||
+            Mouse.MiddleButton == MouseButtonState.Pressed) return true;
+        return false;
+    }
+
+    private void ScheduleAutosaveRetry()
+    {
+        if (_autosaveRetryTimer is null)
+        {
+            _autosaveRetryTimer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = AutosaveRetryDelay
+            };
+            _autosaveRetryTimer.Tick += (s, e) =>
+            {
+                _autosaveRetryTimer!.Stop();
+                AutosaveTick();
+            };
+        }
+        _autosaveRetryTimer.Stop();
+        _autosaveRetryTimer.Start();
+    }
+
     private void AutosaveTick()
     {
         if (!_dirty) return;
         if (_isAutosaving) return;
         if (InkArea is null) return;
         if (_collapsedGroups.Count > 0) return;
+
+        // Incremental: nothing changed since the last successful autosave.
+        long generation = Interlocked.Read(ref _editGeneration);
+        if (generation == Interlocked.Read(ref _lastAutosavedGeneration)) return;
+
+        // Debounce: let the pen/keyboard settle before touching the disk.
+        long lastEdit = Interlocked.Read(ref _lastEditTicks);
+        if (lastEdit != 0 && DateTime.UtcNow.Ticks - lastEdit < AutosaveQuietPeriod.Ticks)
+        {
+            ScheduleAutosaveRetry();
+            return;
+        }
+        if (IsUserActivelyEditing())
+        {
+            ScheduleAutosaveRetry();
+            return;
+        }
+
         AutosaveNow();
     }
 
     private void AutosaveNow()
     {
+        if (_isAutosaving) return;
         _isAutosaving = true;
         try
         {
-            string? oldPath = _currentPath;
-            bool oldDirty = _dirty;
-            string oldStatus = StatusText?.Text ?? "";
+            long snapshotGeneration = Interlocked.Read(ref _editGeneration);
+            string? originalPath = _currentPath;
+            string savedAtUtc = DateTime.UtcNow.ToString("o");
 
-            _suppressSaveDialogs = true;
-            try
+            // In-memory snapshot only; no file I/O on the UI thread.
+            var snapshot = BuildSaveSnapshot();
+
+            _ = System.Threading.Tasks.Task.Factory.StartNew(() =>
             {
-                bool ok = SaveToFile(AutosaveFilePath);
-                if (ok)
+                // Dedicated low-priority worker: slow zip/flush work never
+                // competes with drawing for the UI thread or normal CPU time.
+                try { Thread.CurrentThread.Priority = ThreadPriority.BelowNormal; } catch { }
+                string tempPath = AutosaveTmpPath;
+                try
                 {
+                    WriteSaveSnapshot(snapshot, tempPath);
+                    ForceFlushToDisk(tempPath);
+                    File.Move(tempPath, AutosaveFilePath, overwrite: true);
                     var meta = new AutosaveMeta
                     {
-                        OriginalPath = oldPath,
-                        SavedAtUtc = DateTime.UtcNow.ToString("o")
+                        OriginalPath = originalPath,
+                        SavedAtUtc = savedAtUtc
                     };
                     File.WriteAllText(AutosaveMetaPath, JsonSerializer.Serialize(meta, JsonOptions));
+                    Interlocked.Exchange(ref _lastAutosavedGeneration, snapshotGeneration);
                 }
-            }
-            finally
-            {
-                _suppressSaveDialogs = false;
-                _currentPath = oldPath;
-                _dirty = oldDirty;
-                UpdateTitle();
-                if (StatusText is not null) StatusText.Text = oldStatus;
-            }
+                catch
+                {
+                    TryDeleteFile(tempPath);
+                }
+                finally
+                {
+                    _isAutosaving = false;
+                }
+            }, System.Threading.CancellationToken.None,
+               System.Threading.Tasks.TaskCreationOptions.LongRunning,
+               System.Threading.Tasks.TaskScheduler.Default);
         }
-        catch { }
-        finally
+        catch
         {
             _isAutosaving = false;
         }
@@ -102,6 +174,7 @@ public partial class MainWindow
     private void CleanupAutosave()
     {
         try { _autosaveTimer?.Stop(); } catch { }
+        try { _autosaveRetryTimer?.Stop(); } catch { }
         TryDeleteFile(SessionMarkerPath);
         TryDeleteFile(AutosaveFilePath);
         TryDeleteFile(AutosaveTmpPath);

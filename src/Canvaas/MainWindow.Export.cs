@@ -154,7 +154,9 @@ public partial class MainWindow
         return display;
     }
 
-    private List<ElementManifest> BuildElementManifests(NotebookPage page, int pageIndex, Dictionary<string, byte[]> blobs)
+    private List<ElementManifest> BuildElementManifests(
+        NotebookPage page, int pageIndex, Dictionary<string, byte[]> blobs,
+        List<(string EntryName, BitmapSource Source)>? deferredBlobs = null)
     {
         var list = new List<ElementManifest>();
         int n = 0;
@@ -203,7 +205,12 @@ public partial class MainWindow
             {
                 m.Type = "image";
                 string name = "page_" + pageIndex.ToString("D3") + "_img_" + n.ToString("D3") + ".png";
-                blobs[name] = EncodePng(bs);
+                if (PngCache.TryGetValue(bs, out var cached) && cached is { Length: > 0 })
+                    blobs[name] = cached;
+                else if (deferredBlobs is not null && bs.IsFrozen)
+                    deferredBlobs.Add((name, bs)); // encoded on the save worker thread
+                else
+                    blobs[name] = EncodePng(bs);
                 m.ImageEntry = name;
             }
             else continue;

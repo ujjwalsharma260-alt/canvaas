@@ -72,6 +72,7 @@ public partial class MainWindow
             await MeasurePanFramesAsync();
             await MeasureSelectionDragFramesAsync();
             await MeasureLassoSelectionAsync();
+            await MeasureAutosaveAsync(outPath);
             await MeasurePdfAsync(outPath);
 
             PerfDebug.Dump("BENCH");
@@ -656,6 +657,66 @@ public partial class MainWindow
         _lassoPointsScreen.Clear();
         _lassoPointsScreen.AddRange(screenPoints);
         EndLasso();
+    }
+
+    private async Task MeasureAutosaveAsync(string outPath)
+    {
+        await NextFrameAsync();
+        string dir = Path.GetDirectoryName(outPath) ?? Path.GetTempPath();
+        string target = Path.Combine(dir, "bench-autosave.canvaas");
+        string tempPath = target + ".tmp";
+
+        // New autosave path: snapshot on the UI thread, zip+flush on a worker.
+        var sw = Stopwatch.StartNew();
+        var snapshot = BuildSaveSnapshot();
+        sw.Stop();
+        double snapshotMs = sw.Elapsed.TotalMilliseconds;
+
+        sw.Restart();
+        try
+        {
+            await Task.Run(() =>
+            {
+                WriteSaveSnapshot(snapshot, tempPath);
+                ForceFlushToDisk(tempPath);
+                File.Move(tempPath, target, true);
+            });
+        }
+        catch { }
+        sw.Stop();
+        double writeMs = sw.Elapsed.TotalMilliseconds;
+
+        bool ok = false;
+        int entries = 0;
+        int inkStrokes = -1;
+        try
+        {
+            using var fs = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var zip = new System.IO.Compression.ZipArchive(fs, System.IO.Compression.ZipArchiveMode.Read);
+            entries = zip.Entries.Count;
+            ok = zip.GetEntry("manifest.json") is not null;
+            var inkEntry = zip.GetEntry(string.Format(PageEntryFormat, 0));
+            if (inkEntry is not null)
+            {
+                using var inkStream = inkEntry.Open();
+                using var inkBuffer = new MemoryStream();
+                inkStream.CopyTo(inkBuffer);
+                inkBuffer.Position = 0;
+                inkStrokes = new StrokeCollection(inkBuffer).Count;
+            }
+        }
+        catch { }
+
+        PerfDebug.Add("autosave-snapshot-ui-ms", snapshotMs);
+        PerfDebug.Add("autosave-write-bg-ms", writeMs);
+        PerfDebug.Add("autosave-total-ms", snapshotMs + writeMs);
+        PerfDebug.Add("autosave-ui-blocking-ms", snapshotMs);
+        PerfDebug.Add("autosave-zip-ok", ok ? 1 : 0);
+        PerfDebug.Add("autosave-zip-entries", entries);
+        PerfDebug.Add("autosave-ink-strokes", inkStrokes);
+        PerfDebug.Add("autosave-ink-ok", inkStrokes == PerfStrokeCount ? 1 : 0);
+        try { File.Delete(target); } catch { }
+        await NextFrameAsync();
     }
 
     private async Task MeasurePdfAsync(string outPath)
