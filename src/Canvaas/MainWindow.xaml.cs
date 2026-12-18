@@ -188,6 +188,14 @@ public partial class MainWindow : Window
         public double NewTop { get; set; }
     }
 
+    // One undo step made of several smaller changes (e.g. moving strokes and
+    // pictures together in a single drag).
+    private sealed class CompositeChange
+    {
+        public List<object> Changes { get; }
+        public CompositeChange(List<object> changes) { Changes = changes; }
+    }
+
     public sealed class ShortcutItem : INotifyPropertyChanged
     {
         public string ActionId { get; set; } = "";
@@ -320,8 +328,14 @@ public partial class MainWindow : Window
     private int _pasteCounter = 0;
 
     private Image? _strokeDragImage;
+    private TranslateTransform? _strokeDragTransform;
     private Rect _strokeDragStartBounds;
     private double _lastDragDx, _lastDragDy;
+    // During a selection drag every selected item (strokes AND pictures/text)
+    // is drawn into one bitmap; the real items are hidden until the drop.
+    private readonly Dictionary<UIElement, Visibility> _dragElementVisibility = new();
+    private readonly Dictionary<Rectangle, Thickness> _selectionVisualStartMargins = new();
+    private System.Windows.Threading.DispatcherTimer? _imageQualityTimer;
 
     private readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(2.5) };
 
@@ -1503,27 +1517,35 @@ public partial class MainWindow : Window
         var items = stack.ToArray();
         stack.Clear();
         for (int i = items.Length - 1; i >= 0; i--)
+            stack.Push(RemapChange(items[i], map, dx, dy));
+    }
+
+    private static object RemapChange(object item, Dictionary<Stroke, Stroke> map, double dx, double dy)
+    {
+        if (item is StrokeChange sc)
         {
-            var item = items[i];
-            if (item is StrokeChange sc)
-            {
-                var na = new StrokeCollection();
-                foreach (var s in sc.Added) na.Add(map.TryGetValue(s, out var ns) ? ns : s);
-                var nr = new StrokeCollection();
-                foreach (var s in sc.Removed) nr.Add(map.TryGetValue(s, out var ns) ? ns : s);
-                stack.Push(new StrokeChange(na, nr));
-            }
-            else if (item is ElementMoveChange emc)
-            {
-                stack.Push(new ElementMoveChange
-                {
-                    Element = emc.Element,
-                    OldLeft = emc.OldLeft + dx, OldTop = emc.OldTop + dy,
-                    NewLeft = emc.NewLeft + dx, NewTop = emc.NewTop + dy
-                });
-            }
-            else stack.Push(item);
+            var na = new StrokeCollection();
+            foreach (var s in sc.Added) na.Add(map.TryGetValue(s, out var ns) ? ns : s);
+            var nr = new StrokeCollection();
+            foreach (var s in sc.Removed) nr.Add(map.TryGetValue(s, out var ns) ? ns : s);
+            return new StrokeChange(na, nr);
         }
+        if (item is ElementMoveChange emc)
+        {
+            return new ElementMoveChange
+            {
+                Element = emc.Element,
+                OldLeft = emc.OldLeft + dx, OldTop = emc.OldTop + dy,
+                NewLeft = emc.NewLeft + dx, NewTop = emc.NewTop + dy
+            };
+        }
+        if (item is CompositeChange cc)
+        {
+            var list = new List<object>(cc.Changes.Count);
+            foreach (var c in cc.Changes) list.Add(RemapChange(c, map, dx, dy));
+            return new CompositeChange(list);
+        }
+        return item;
     }
 
     // =====================================================================
@@ -3592,7 +3614,7 @@ public partial class MainWindow : Window
             CanvasHostBorder.CaptureMouse();
             CanvasHostBorder.Cursor = Cursors.None;
             if (InkArea is not null) InkArea.Cursor = Cursors.None;
-            // no bitmap cache on the infinite canvas
+            EnablePanBitmapCache();
             e.Handled = true;
             return;
         }
@@ -3696,7 +3718,100 @@ public partial class MainWindow : Window
         _panStartPanY = _viewPanY;
         CanvasHostBorder.Cursor = Cursors.None;
         if (InkArea is not null) InkArea.Cursor = Cursors.None;
+        EnablePanBitmapCache();
         try { Mouse.UpdateCursor(); } catch { }
+    }
+
+    // ------------------------------------------------------------ bitmap cache helpers
+    // While panning, WPF can cache the whole canvas as one bitmap instead of
+    // redrawing every stroke and picture on every mouse move. The cache is
+    // removed at rest so the page stays sharp.
+    private double CurrentCacheScale()
+    {
+        double dpi = 1.0;
+        try { dpi = VisualTreeHelper.GetDpi(this).DpiScaleX; } catch { }
+        return Math.Clamp(_viewZoom * dpi, 1.0, 2.5);
+    }
+
+    private static BitmapCache? TryCreateCanvasCache(FrameworkElement host, double scale)
+    {
+        double w = host.ActualWidth > 0 ? host.ActualWidth : (double.IsNaN(host.Width) ? 0 : host.Width);
+        double h = host.ActualHeight > 0 ? host.ActualHeight : (double.IsNaN(host.Height) ? 0 : host.Height);
+        if (w <= 0 || h <= 0) return null;
+        double pw = w * scale, ph = h * scale;
+        // The infinite canvas is 30,000 x 30,000 world units: caching that as
+        // one bitmap would need gigabytes of RAM, so it is skipped there.
+        if (pw > 8192 || ph > 8192 || pw * ph > 16_000_000) return null;
+        return new BitmapCache
+        {
+            RenderAtScale = scale,
+            SnapsToDevicePixels = true,
+            EnableClearType = false
+        };
+    }
+
+    private void EnablePanBitmapCache()
+    {
+        if (CanvasHost is not null)
+        {
+            try { CanvasHost.CacheMode = TryCreateCanvasCache(CanvasHost, CurrentCacheScale()); } catch { }
+        }
+        BeginImageQualityMove();
+    }
+
+    private void DisablePanBitmapCache()
+    {
+        if (CanvasHost is not null) { try { CanvasHost.CacheMode = null; } catch { } }
+        EndImageQualityMove();
+    }
+
+    // Pictures are drawn with cheaper scaling while they are moving or the
+    // view is zooming; the crisp mode comes back when the gesture stops.
+    private void BeginImageQualityMove()
+    {
+        SetCanvasImageScaling(BitmapScalingMode.LowQuality);
+        RestartImageQualityTimer();
+    }
+
+    private void EndImageQualityMove()
+    {
+        // Only restore crisp scaling once no pan/drag is running.
+        if (_panning || _draggingSelection) { RestartImageQualityTimer(); return; }
+        RestartImageQualityTimer();
+    }
+
+    private void RestartImageQualityTimer()
+    {
+        if (_imageQualityTimer is null)
+        {
+            _imageQualityTimer = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(200)
+            };
+            _imageQualityTimer.Tick += (s, e) =>
+            {
+                _imageQualityTimer!.Stop();
+                if (_panning || _draggingSelection) return;
+                SetCanvasImageScaling(BitmapScalingMode.HighQuality);
+            };
+        }
+        _imageQualityTimer.Stop();
+        _imageQualityTimer.Start();
+    }
+
+    private void FlushImageQualityNow()
+    {
+        _imageQualityTimer?.Stop();
+        SetCanvasImageScaling(BitmapScalingMode.HighQuality);
+    }
+
+    private void SetCanvasImageScaling(BitmapScalingMode mode)
+    {
+        if (CurrentPage is not null && _pages.Count > 0)
+        {
+            foreach (var el in CurrentPage.Elements)
+                if (el is Image img) RenderOptions.SetBitmapScalingMode(img, mode);
+        }
     }
 
     private void PanTo(Point screenPt)
@@ -3755,8 +3870,8 @@ public partial class MainWindow : Window
         if (CanvasHostBorder is not null)
         {
             if (CanvasHostBorder.IsMouseCaptured) CanvasHostBorder.ReleaseMouseCapture();
-            if (CanvasHost is not null) { try { CanvasHost.CacheMode = null; } catch { } }
         }
+        DisablePanBitmapCache();
         SaveCurrentViewToPage();
         ScheduleRebuildEdgeButtons();
         RebuildResizeHandles();
@@ -3907,47 +4022,149 @@ public partial class MainWindow : Window
         HideSelectionToolbar();
 
         _elementStartPositions.Clear();
+        _dragElementVisibility.Clear();
+        _selectionVisualStartMargins.Clear();
         foreach (var el in _selectedElements)
             _elementStartPositions[el] = (InkCanvas.GetLeft(el), InkCanvas.GetTop(el));
+        foreach (var v in _elementSelectionVisuals)
+            _selectionVisualStartMargins[v] = v.Margin;
 
         var sel = InkArea?.GetSelectedStrokes();
-        if (sel is not null && sel.Count > 0 && CanvasHost is not null)
+        _dragOriginalStrokes = null;
+        if (sel is not null && sel.Count > 0)
         {
             _dragOriginalStrokes = new StrokeCollection();
             foreach (var s in sel) _dragOriginalStrokes.Add(s);
+        }
 
-            var bounds = _dragOriginalStrokes.GetBounds();
+        // One bitmap for the whole selection: selected strokes AND selected
+        // pictures/text boxes. Bounds cover both.
+        bool hasStrokes = _dragOriginalStrokes is { Count: > 0 };
+        bool hasElements = _selectedElements.Count > 0;
+        Rect? union = null;
+        if (hasStrokes)
+        {
+            var sb = _dragOriginalStrokes!.GetBounds();
+            if (!sb.IsEmpty && sb.Width > 0 && sb.Height > 0) union = sb;
+        }
+        foreach (var el in _selectedElements)
+        {
+            if (el is not FrameworkElement fe) continue;
+            double l = InkCanvas.GetLeft(fe), t = InkCanvas.GetTop(fe);
+            if (double.IsNaN(l) || double.IsNaN(t)) continue;
+            double w = fe.ActualWidth > 0 ? fe.ActualWidth : 200;
+            double h = fe.ActualHeight > 0 ? fe.ActualHeight : 30;
+            var r = new Rect(l, t, w, h);
+            union = union.HasValue ? Rect.Union(union.Value, r) : r;
+        }
+
+        if ((hasStrokes || hasElements) && union is Rect bounds && CanvasHost is not null)
+        {
+            // A little padding stops thick strokes from being clipped.
+            bounds.Inflate(8, 8);
             _strokeDragStartBounds = bounds;
 
-            var bmp = RenderStrokesToBitmap(_dragOriginalStrokes, bounds);
+            double dpiScale = 1.0;
+            try { dpiScale = VisualTreeHelper.GetDpi(this).DpiScaleX; } catch { }
+            double scale = Math.Clamp(_viewZoom * dpiScale, 1.0, 2.0);
+
+            var bmp = RenderSelectionToBitmap(
+                hasStrokes ? _dragOriginalStrokes! : new StrokeCollection(),
+                _selectedElements, bounds, scale);
+            _strokeDragTransform = new TranslateTransform(0, 0);
             _strokeDragImage = new Image
             {
                 Source = bmp,
-                Width = bounds.Width * _viewZoom,
-                Height = bounds.Height * _viewZoom,
+                Width = bounds.Width,
+                Height = bounds.Height,
                 Stretch = Stretch.Fill,
-                IsHitTestVisible = false
+                IsHitTestVisible = false,
+                RenderTransform = _strokeDragTransform
             };
-            double sl = _viewPanX + bounds.Left * _viewZoom;
-            double st = _viewPanY + bounds.Top * _viewZoom;
-            Canvas.SetLeft(_strokeDragImage, sl);
-            Canvas.SetTop(_strokeDragImage, st);
+            // CanvasHost uses world coordinates (ViewTransform scales/pans it).
+            Canvas.SetLeft(_strokeDragImage, bounds.Left);
+            Canvas.SetTop(_strokeDragImage, bounds.Top);
             CanvasHost.Children.Add(_strokeDragImage);
 
-            _applyingHistory = true;
-            try
+            // Hide the real items while only the bitmap moves.
+            foreach (var el in _selectedElements)
             {
-                var toRemove = new StrokeCollection();
-                foreach (var s in sel) toRemove.Add(s);
-                InkArea.Strokes.Remove(toRemove);
+                if (el is UIElement u)
+                {
+                    _dragElementVisibility[u] = u.Visibility;
+                    u.Visibility = Visibility.Hidden;
+                }
             }
-            finally { _applyingHistory = false; }
+
+            if (hasStrokes && InkArea is not null)
+            {
+                _applyingHistory = true;
+                try
+                {
+                    var toRemove = new StrokeCollection();
+                    foreach (var s in sel!) toRemove.Add(s);
+                    InkArea.Strokes.Remove(toRemove);
+                }
+                finally { _applyingHistory = false; }
+            }
+
+            // The background under the moving bitmap does not change during
+            // the drag, so cache it as one bitmap for the gesture.
+            if (InkArea is not null)
+            {
+                try { InkArea.CacheMode = TryCreateCanvasCache(InkArea, CurrentCacheScale()); } catch { }
+            }
+            SetCanvasImageScaling(BitmapScalingMode.LowQuality);
+            RestartImageQualityTimer();
         }
         else
         {
-            _dragOriginalStrokes = null;
             _strokeDragImage = null;
+            _strokeDragTransform = null;
         }
+    }
+
+    private static RenderTargetBitmap RenderSelectionToBitmap(
+        StrokeCollection strokes, IReadOnlyList<UIElement> elements, Rect bounds, double scale)
+    {
+        if (scale < 0.25) scale = 0.25;
+        int pxW = Math.Max(1, (int)Math.Ceiling(bounds.Width * scale));
+        int pxH = Math.Max(1, (int)Math.Ceiling(bounds.Height * scale));
+        // Keep the temporary drag bitmap reasonable in memory and quick to make.
+        const int maxDim = 2600;
+        if (pxW > maxDim || pxH > maxDim)
+        {
+            double f = Math.Min((double)maxDim / pxW, (double)maxDim / pxH);
+            pxW = Math.Max(1, (int)(pxW * f));
+            pxH = Math.Max(1, (int)(pxH * f));
+            scale = Math.Min(pxW / Math.Max(bounds.Width, 0.001), pxH / Math.Max(bounds.Height, 0.001));
+        }
+        double dpi = 96.0 * scale;
+
+        var dv = new DrawingVisual();
+        using (var dc = dv.RenderOpen())
+        {
+            dc.PushTransform(new TranslateTransform(-bounds.X, -bounds.Y));
+            dc.PushTransform(new ScaleTransform(scale, scale));
+            dc.DrawRectangle(Brushes.Transparent, null, bounds);
+            foreach (var s in strokes) s.Draw(dc);
+            foreach (var el in elements)
+            {
+                if (el is not FrameworkElement fe) continue;
+                double l = InkCanvas.GetLeft(fe), t = InkCanvas.GetTop(fe);
+                if (double.IsNaN(l) || double.IsNaN(t)) continue;
+                double w = fe.ActualWidth > 0 ? fe.ActualWidth : 200;
+                double h = fe.ActualHeight > 0 ? fe.ActualHeight : 30;
+                var r = new Rect(l, t, w, h);
+                var vb = new VisualBrush(fe) { Stretch = Stretch.Fill };
+                dc.DrawRectangle(vb, null, r);
+            }
+            dc.Pop(); dc.Pop();
+        }
+        var rtb = new RenderTargetBitmap(pxW, pxH, dpi, dpi, PixelFormats.Pbgra32);
+        rtb.Render(dv);
+        rtb.Freeze();
+        return rtb;
     }
 
     private static RenderTargetBitmap RenderStrokesToBitmap(StrokeCollection strokes, Rect bounds)
@@ -3975,20 +4192,16 @@ public partial class MainWindow : Window
 
     private void UpdateSelectionDrag(double dx, double dy)
     {
-        foreach (var el in _selectedElements)
-            if (_elementStartPositions.TryGetValue(el, out var s))
-            {
-                InkCanvas.SetLeft(el, s.L + dx);
-                InkCanvas.SetTop(el, s.T + dy);
-            }
-
-        if (_strokeDragImage is not null)
+        // Only the cached bitmap (and the selection outline) moves; the real
+        // strokes, pictures and text boxes stay untouched until the drop.
+        if (_strokeDragTransform is not null)
         {
-            double sl = _viewPanX + (_strokeDragStartBounds.Left + dx) * _viewZoom;
-            double st = _viewPanY + (_strokeDragStartBounds.Top + dy) * _viewZoom;
-            Canvas.SetLeft(_strokeDragImage, sl);
-            Canvas.SetTop(_strokeDragImage, st);
+            _strokeDragTransform.X = dx;
+            _strokeDragTransform.Y = dy;
         }
+
+        foreach (var kv in _selectionVisualStartMargins)
+            kv.Key.Margin = new Thickness(kv.Value.Left + dx, kv.Value.Top + dy, 0, 0);
 
         double sdx = (dx - _lastDragDx) * _viewZoom;
         double sdy = (dy - _lastDragDy) * _viewZoom;
@@ -4002,8 +4215,6 @@ public partial class MainWindow : Window
 
         _lastDragDx = dx;
         _lastDragDy = dy;
-
-        UpdateElementSelectionVisuals();
     }
 
     private void EndSelectionDrag()
@@ -4016,8 +4227,24 @@ public partial class MainWindow : Window
         if (_strokeDragImage is not null && CanvasHost is not null)
         {
             CanvasHost.Children.Remove(_strokeDragImage);
-            _strokeDragImage = null;
         }
+        _strokeDragImage = null;
+        _strokeDragTransform = null;
+
+        // Show the real items again.
+        foreach (var kv in _dragElementVisibility)
+            kv.Key.Visibility = kv.Value;
+        _dragElementVisibility.Clear();
+        _selectionVisualStartMargins.Clear();
+
+        if (InkArea is not null)
+        {
+            try { InkArea.CacheMode = null; } catch { }
+        }
+        FlushImageQualityNow();
+
+        // Apply the final offset to the real selected items once.
+        var changes = new List<object>();
 
         if (InkArea is not null && _dragOriginalStrokes is not null && _dragOriginalStrokes.Count > 0)
         {
@@ -4037,20 +4264,32 @@ public partial class MainWindow : Window
             }
             finally { _applyingHistory = false; }
 
-            _undo.Push(new StrokeChange(shifted, _dragOriginalStrokes));
-            _redo.Clear();
+            changes.Add(new StrokeChange(shifted, _dragOriginalStrokes));
         }
 
         foreach (var el in _selectedElements)
             if (_elementStartPositions.TryGetValue(el, out var start))
             {
-                double nowL = InkCanvas.GetLeft(el), nowT = InkCanvas.GetTop(el);
-                if (Math.Abs(nowL - start.L) > 0.1 || Math.Abs(nowT - start.T) > 0.1)
+                double newL = start.L + _lastDragDx;
+                double newT = start.T + _lastDragDy;
+                if (Math.Abs(newL - start.L) > 0.1 || Math.Abs(newT - start.T) > 0.1)
                 {
-                    _undo.Push(new ElementMoveChange { Element = el, OldLeft = start.L, OldTop = start.T, NewLeft = nowL, NewTop = nowT });
-                    _redo.Clear();
+                    if (el is FrameworkElement fe)
+                    {
+                        InkCanvas.SetLeft(fe, newL);
+                        InkCanvas.SetTop(fe, newT);
+                    }
+                    changes.Add(new ElementMoveChange { Element = el, OldLeft = start.L, OldTop = start.T, NewLeft = newL, NewTop = newT });
                 }
             }
+
+        if (changes.Count > 0)
+        {
+            _undo.Push(changes.Count == 1 ? changes[0] : new CompositeChange(changes));
+            _redo.Clear();
+        }
+
+        UpdateElementSelectionVisuals();
 
         _elementStartPositions.Clear();
         _dragOriginalStrokes = null;
@@ -4966,6 +5205,11 @@ public partial class MainWindow : Window
             InkCanvas.SetLeft(emc.Element, emc.OldLeft);
             InkCanvas.SetTop(emc.Element, emc.OldTop);
         }
+        else if (change is CompositeChange cc)
+        {
+            // Reverse in opposite order so nested changes undo cleanly.
+            for (int i = cc.Changes.Count - 1; i >= 0; i--) ReverseChange(cc.Changes[i]);
+        }
     }
 
     private void ForwardChange(object change)
@@ -4985,6 +5229,10 @@ public partial class MainWindow : Window
         {
             InkCanvas.SetLeft(emc.Element, emc.NewLeft);
             InkCanvas.SetTop(emc.Element, emc.NewTop);
+        }
+        else if (change is CompositeChange cc)
+        {
+            foreach (var c in cc.Changes) ForwardChange(c);
         }
     }
 

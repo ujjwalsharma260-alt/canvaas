@@ -34,11 +34,15 @@ public partial class MainWindow
     }
 
     private static readonly string? s_perfBenchOutPath = GetPerfBenchOutPath();
+    private static readonly bool s_perfBenchSoft = Array.Exists(
+        Environment.GetCommandLineArgs(),
+        a => string.Equals(a, "--perf-soft", StringComparison.OrdinalIgnoreCase));
 
     private const int PerfStrokeCount = 2000;
     private const int PerfImageCount = 6;
     private const int PerfTextCount = 4;
-    private const int PerfFrames = 40;
+    private const int PerfFrames = 30;
+    private const int PerfRasterFrames = 10;
 
     private async Task RunPerfBenchAsync(string outPath)
     {
@@ -52,7 +56,8 @@ public partial class MainWindow
             string info = "Canvaas perf bench | " + Environment.OSVersion.VersionString +
                           " | cores=" + Environment.ProcessorCount +
                           " | Framework=" + System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription +
-                          " | Debug=" + true.ToString();
+                          " | Debug=" + true.ToString() + " | SoftRender=" + s_perfBenchSoft +
+                          " | RenderTier=" + (RenderCapability.Tier >> 16);
             File.AppendAllText(outPath, info + Environment.NewLine, Encoding.UTF8);
             PerfDebug.Add("env-cores", Environment.ProcessorCount);
 
@@ -268,12 +273,20 @@ public partial class MainWindow
             PanTo(new Point(x, y));
             step.Stop();
             PerfDebug.Add("pan-input", step.Elapsed.TotalMilliseconds);
-            if (i <= 15) PerfDebug.Add("pan-raster-fullframe", RasterizeHostMs());
 
             await NextFrameAsync();
             double now = total.Elapsed.TotalMilliseconds;
             PerfDebug.Add("pan-frame-interval", now - prev);
             prev = now;
+        }
+
+        for (int i = 1; i <= PerfRasterFrames; i++)
+        {
+            double x = 600 + 90 * Math.Sin((i + PerfFrames) * 0.35);
+            double y = 400 + 55 * Math.Cos((i + PerfFrames) * 0.35);
+            PanTo(new Point(x, y));
+            PerfDebug.Add("pan-raster-fullframe", RasterizeHostMs());
+            await NextFrameAsync();
         }
 
         var swEnd = Stopwatch.StartNew();
@@ -311,10 +324,15 @@ public partial class MainWindow
         RebuildResizeHandles();
         await NextFrameAsync();
 
+        int strokesBeforeDrag = InkArea.Strokes.Count;
+        var allBoundsBefore = InkArea.Strokes.GetBounds();
         var start = Stopwatch.StartNew();
         StartSelectionDrag(new Point(100, 100));
         PerfDebug.Add("drag-start", start.Elapsed.TotalMilliseconds);
         await NextFrameAsync();
+        PerfDebug.Add("drag-bitmap-present", _strokeDragImage is not null ? 1 : 0);
+        PerfDebug.Add("drag-hidden-elements", _selectedElements.Count(e => e is UIElement u && u.Visibility != Visibility.Visible));
+        PerfDebug.Add("drag-strokes-in-inkarea", InkArea.Strokes.Count);
 
         var beforePos = _selectedElements.ToDictionary(e => e, e => (InkCanvas.GetLeft((FrameworkElement)e), InkCanvas.GetTop((FrameworkElement)e)));
 
@@ -328,12 +346,20 @@ public partial class MainWindow
             UpdateSelectionDrag(dx, dy);
             step.Stop();
             PerfDebug.Add("drag-input", step.Elapsed.TotalMilliseconds);
-            if (i <= 15) PerfDebug.Add("drag-raster-fullframe", RasterizeHostMs());
 
             await NextFrameAsync();
             double now = total.Elapsed.TotalMilliseconds;
             PerfDebug.Add("drag-frame-interval", now - prev);
             prev = now;
+        }
+
+        for (int i = 1; i <= PerfRasterFrames; i++)
+        {
+            double dx = 55 * Math.Sin((i + PerfFrames) * 0.33);
+            double dy = 35 * Math.Sin((i + PerfFrames) * 0.27);
+            UpdateSelectionDrag(dx, dy);
+            PerfDebug.Add("drag-raster-fullframe", RasterizeHostMs());
+            await NextFrameAsync();
         }
 
         var endSw = Stopwatch.StartNew();
@@ -351,9 +377,10 @@ public partial class MainWindow
         }
         PerfDebug.Add("drag-moved-elements", moved);
         PerfDebug.Add("drag-undo-added", _undo.Count - undoBefore);
-        PerfDebug.Add("drag-visible-bitmaps", _strokeDragImage is null ? 0 : 1);
+        PerfDebug.Add("drag-bitmap-removed", _strokeDragImage is null ? 1 : 0);
         int visibleHidden = _selectedElements.Count(e => e is UIElement u && u.Visibility != Visibility.Visible);
         PerfDebug.Add("drag-still-hidden-elements", visibleHidden);
+        PerfDebug.Add("drag-strokes-restored", InkArea.Strokes.Count == strokesBeforeDrag ? 1 : 0);
 
         if (_undo.Count > 0)
         {
@@ -368,10 +395,17 @@ public partial class MainWindow
                     restored = false;
             }
             PerfDebug.Add("undo-restored-elements", restored ? 1 : 0);
+            var allBoundsAfterUndo = InkArea.Strokes.GetBounds();
+            bool strokesRestored = Math.Abs(allBoundsAfterUndo.Left - allBoundsBefore.Left) < 0.5 &&
+                                   Math.Abs(allBoundsAfterUndo.Top - allBoundsBefore.Top) < 0.5 &&
+                                   Math.Abs(allBoundsAfterUndo.Right - allBoundsBefore.Right) < 0.5 &&
+                                   Math.Abs(allBoundsAfterUndo.Bottom - allBoundsBefore.Bottom) < 0.5;
+            PerfDebug.Add("undo-restored-strokes", strokesRestored ? 1 : 0);
 
             var redone = _redo.Pop();
             ForwardChange(redone);
             _undo.Push(redone);
+            PerfDebug.Add("redo-strokes-restored", InkArea.Strokes.Count == strokesBeforeDrag ? 1 : 0);
         }
 
         ClearElementSelection();
