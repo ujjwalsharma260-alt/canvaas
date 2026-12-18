@@ -71,6 +71,7 @@ public partial class MainWindow
 
             await MeasurePanFramesAsync();
             await MeasureSelectionDragFramesAsync();
+            await MeasureLassoSelectionAsync();
             await MeasurePdfAsync(outPath);
 
             PerfDebug.Dump("BENCH");
@@ -516,6 +517,145 @@ public partial class MainWindow
         ClearElementSelection();
         InkArea.Select(new StrokeCollection());
         await NextFrameAsync();
+    }
+
+    private async Task MeasureLassoSelectionAsync()
+    {
+        if (InkArea is null) return;
+        SetPerfView(0, 0, 1.0);
+        _tool = ToolMode.Lasso;
+        InkArea.EditingMode = InkCanvasEditingMode.None;
+        ClearElementSelection();
+        InkArea.Select(new StrokeCollection());
+        await NextFrameAsync();
+
+        var poly = new List<Point>
+        {
+            new(60, 60), new(760, 90), new(880, 420),
+            new(700, 820), new(300, 760), new(80, 520)
+        };
+        var geometry = new StreamGeometry();
+        using (var gc = geometry.Open())
+        {
+            gc.BeginFigure(poly[0], true, true);
+            for (int i = 1; i < poly.Count; i++) gc.LineTo(poly[i], true, false);
+        }
+        geometry.Freeze();
+
+        // Old brute-force scan (what EndLasso used to do): every stroke's
+        // bounds centre tested against the lasso polygon.
+        int oldSelected = 0;
+        for (int run = 0; run < 5; run++)
+        {
+            var sw = Stopwatch.StartNew();
+            int count = 0;
+            foreach (var s in InkArea.Strokes)
+            {
+                var b = s.GetBounds();
+                var center = new Point(b.X + b.Width / 2.0, b.Y + b.Height / 2.0);
+                if (geometry.FillContains(center)) count++;
+            }
+            sw.Stop();
+            PerfDebug.Add("lasso-old-scan-ms", sw.Elapsed.TotalMilliseconds);
+            if (run == 0) oldSelected = count;
+        }
+
+        // Time the grid query + hit test alone (same work as old scan above).
+        var polyBounds = Rect.Empty;
+        foreach (var p in poly) polyBounds.Union(p);
+        RebuildStrokeGrid();
+        int indexedCount = 0;
+        for (int run = 0; run < 5; run++)
+        {
+            var sw = Stopwatch.StartNew();
+            int count = 0;
+            foreach (var s in GetStrokeCandidates(polyBounds))
+            {
+                if (_strokeGridIndex.TryGetValue(s, out var entry) && geometry.FillContains(entry.Center))
+                    count++;
+            }
+            sw.Stop();
+            PerfDebug.Add("lasso-indexed-hit-ms", sw.Elapsed.TotalMilliseconds);
+            if (run == 0) indexedCount = count;
+        }
+        PerfDebug.Add("lasso-indexed-hit-same", indexedCount == oldSelected ? 1 : 0);
+
+        // Typical small lasso around a few words: the grid should win clearly.
+        var smallPoly = new List<Point>
+        {
+            new(220, 220), new(360, 230), new(380, 340), new(260, 360), new(210, 300)
+        };
+        var smallGeo = new StreamGeometry();
+        using (var gc = smallGeo.Open())
+        {
+            gc.BeginFigure(smallPoly[0], true, true);
+            for (int i = 1; i < smallPoly.Count; i++) gc.LineTo(smallPoly[i], true, false);
+        }
+        smallGeo.Freeze();
+        var smallBounds = Rect.Empty;
+        foreach (var p in smallPoly) smallBounds.Union(p);
+        int smallOld = 0;
+        for (int run = 0; run < 5; run++)
+        {
+            var sw = Stopwatch.StartNew();
+            int count = 0;
+            foreach (var s in InkArea.Strokes)
+            {
+                var b = s.GetBounds();
+                var center = new Point(b.X + b.Width / 2.0, b.Y + b.Height / 2.0);
+                if (smallGeo.FillContains(center)) count++;
+            }
+            sw.Stop();
+            PerfDebug.Add("lasso-small-old-scan-ms", sw.Elapsed.TotalMilliseconds);
+            if (run == 0) smallOld = count;
+        }
+        int smallIndexed = 0;
+        for (int run = 0; run < 5; run++)
+        {
+            var sw = Stopwatch.StartNew();
+            int count = 0;
+            foreach (var s in GetStrokeCandidates(smallBounds))
+            {
+                if (_strokeGridIndex.TryGetValue(s, out var entry) && smallGeo.FillContains(entry.Center))
+                    count++;
+            }
+            sw.Stop();
+            PerfDebug.Add("lasso-small-indexed-hit-ms", sw.Elapsed.TotalMilliseconds);
+            if (run == 0) smallIndexed = count;
+        }
+        PerfDebug.Add("lasso-small-old-selected", smallOld);
+        PerfDebug.Add("lasso-small-new-selected", smallIndexed);
+        PerfDebug.Add("lasso-small-same-result", smallOld == smallIndexed ? 1 : 0);
+
+        // Warm up the grid index once, then time the real EndLasso path.
+        RunPerfLasso(poly);
+        ClearElementSelection();
+        InkArea.Select(new StrokeCollection());
+        await NextFrameAsync();
+        int newSelected = 0;
+        for (int run = 0; run < 5; run++)
+        {
+            var sw = Stopwatch.StartNew();
+            RunPerfLasso(poly);
+            sw.Stop();
+            PerfDebug.Add("lasso-indexed-end-ms", sw.Elapsed.TotalMilliseconds);
+            if (run == 0) newSelected = InkArea.GetSelectedStrokes().Count;
+            ClearElementSelection();
+            InkArea.Select(new StrokeCollection());
+        }
+        PerfDebug.Add("lasso-old-selected", oldSelected);
+        PerfDebug.Add("lasso-new-selected", newSelected);
+        PerfDebug.Add("lasso-same-result", oldSelected == newSelected ? 1 : 0);
+        await NextFrameAsync();
+    }
+
+    private void RunPerfLasso(List<Point> screenPoints)
+    {
+        if (CanvasHost is null) return;
+        _lassoActive = true;
+        _lassoPointsScreen.Clear();
+        _lassoPointsScreen.AddRange(screenPoints);
+        EndLasso();
     }
 
     private async Task MeasurePdfAsync(string outPath)

@@ -337,6 +337,14 @@ public partial class MainWindow : Window
     private readonly Dictionary<Rectangle, Thickness> _selectionVisualStartMargins = new();
     private System.Windows.Threading.DispatcherTimer? _imageQualityTimer;
 
+    // Spatial grid for lasso selection. Each stroke is filed under the grid
+    // cell that holds the centre of its bounding box, so a lasso only has to
+    // look at strokes near the lasso instead of every stroke on the page.
+    private const double StrokeGridCellSize = 128.0;
+    private readonly Dictionary<long, List<Stroke>> _strokeGrid = new();
+    private readonly Dictionary<Stroke, (Point Center, long Key)> _strokeGridIndex = new();
+    private bool _strokeGridDirty = true;
+
     private readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(2.5) };
 
     private bool _suppressToolPopup;
@@ -3030,6 +3038,7 @@ public partial class MainWindow : Window
         InkArea.Strokes.StrokesChanged -= Strokes_Changed;
         InkArea.Strokes = CurrentPage.Strokes;
         InkArea.Strokes.StrokesChanged += Strokes_Changed;
+        _strokeGridDirty = true;
 
         InkArea.Children.Clear();
         foreach (var el2 in CurrentPage.Elements) InkArea.Children.Add(el2);
@@ -3939,7 +3948,13 @@ public partial class MainWindow : Window
         if (_lassoPointsScreen.Count < 3 || InkArea is null) return;
 
         var worldPoly = new List<Point>(_lassoPointsScreen.Count);
-        foreach (var sp in _lassoPointsScreen) worldPoly.Add(ScreenToWorld(sp));
+        var polyBounds = Rect.Empty;
+        foreach (var sp in _lassoPointsScreen)
+        {
+            var wp = ScreenToWorld(sp);
+            worldPoly.Add(wp);
+            polyBounds.Union(wp);
+        }
 
         var geometry = new StreamGeometry();
         using (var gc = geometry.Open())
@@ -3950,11 +3965,10 @@ public partial class MainWindow : Window
         geometry.Freeze();
 
         var strokesIn = new StrokeCollection();
-        foreach (var s in InkArea.Strokes)
+        foreach (var s in GetStrokeCandidates(polyBounds))
         {
-            var b = s.GetBounds();
-            var center = new Point(b.X + b.Width / 2.0, b.Y + b.Height / 2.0);
-            if (geometry.FillContains(center)) strokesIn.Add(s);
+            if (_strokeGridIndex.TryGetValue(s, out var entry) && geometry.FillContains(entry.Center))
+                strokesIn.Add(s);
         }
         if (strokesIn.Count > 0) InkArea.Select(strokesIn);
 
@@ -5262,10 +5276,84 @@ public partial class MainWindow : Window
     private void Strokes_Changed(object? sender, StrokeCollectionChangedEventArgs e)
     {
         MarkPdfUserActivity();
+        // Keep the lasso grid in step even while history is suppressed
+        // (selection drag, smoothing, undo/redo all replace stroke objects).
+        foreach (var s in e.Removed) RemoveStrokeFromGrid(s);
+        foreach (var s in e.Added) AddStrokeToGrid(s);
         if (_applyingHistory) return;
         _undo.Push(new StrokeChange(new StrokeCollection(e.Added), new StrokeCollection(e.Removed)));
         _redo.Clear();
         MarkDirty();
+    }
+
+    private static long StrokeGridKey(int cx, int cy) => ((long)cx << 32) ^ (uint)cy;
+
+    private void RebuildStrokeGrid()
+    {
+        _strokeGrid.Clear();
+        _strokeGridIndex.Clear();
+        _strokeGridDirty = false;
+        if (InkArea is null) return;
+        foreach (var s in InkArea.Strokes) AddStrokeToGrid(s);
+    }
+
+    private void AddStrokeToGrid(Stroke s)
+    {
+        if (_strokeGridIndex.ContainsKey(s)) return;
+        var b = s.GetBounds();
+        var center = new Point(b.X + b.Width / 2.0, b.Y + b.Height / 2.0);
+        int cx = (int)Math.Floor(center.X / StrokeGridCellSize);
+        int cy = (int)Math.Floor(center.Y / StrokeGridCellSize);
+        long key = StrokeGridKey(cx, cy);
+        if (!_strokeGrid.TryGetValue(key, out var list))
+        {
+            list = new List<Stroke>();
+            _strokeGrid[key] = list;
+        }
+        list.Add(s);
+        _strokeGridIndex[s] = (center, key);
+    }
+
+    private void RemoveStrokeFromGrid(Stroke s)
+    {
+        if (!_strokeGridIndex.TryGetValue(s, out var entry)) return;
+        _strokeGridIndex.Remove(s);
+        if (_strokeGrid.TryGetValue(entry.Key, out var list))
+        {
+            list.Remove(s);
+            if (list.Count == 0) _strokeGrid.Remove(entry.Key);
+        }
+    }
+
+    private List<Stroke> GetStrokeCandidates(Rect bounds)
+    {
+        if (InkArea is null) return new List<Stroke>();
+        if (_strokeGridDirty || _strokeGridIndex.Count != InkArea.Strokes.Count)
+            RebuildStrokeGrid();
+        var candidates = new List<Stroke>();
+        if (bounds.IsEmpty) return candidates;
+        int minCx = (int)Math.Floor(bounds.Left / StrokeGridCellSize);
+        int maxCx = (int)Math.Floor(bounds.Right / StrokeGridCellSize);
+        int minCy = (int)Math.Floor(bounds.Top / StrokeGridCellSize);
+        int maxCy = (int)Math.Floor(bounds.Bottom / StrokeGridCellSize);
+        long cellCount = (long)(maxCx - minCx + 1) * (maxCy - minCy + 1);
+        if (cellCount > _strokeGridIndex.Count * 2L + 32L)
+        {
+            // Huge lasso (zoomed far out): scanning the strokes is cheaper
+            // than visiting thousands of empty grid cells.
+            foreach (var kv in _strokeGridIndex)
+                if (bounds.Contains(kv.Value.Center)) candidates.Add(kv.Key);
+            return candidates;
+        }
+        for (int cy = minCy; cy <= maxCy; cy++)
+        {
+            for (int cx = minCx; cx <= maxCx; cx++)
+            {
+                if (_strokeGrid.TryGetValue(StrokeGridKey(cx, cy), out var list))
+                    candidates.AddRange(list);
+            }
+        }
+        return candidates;
     }
 
     private void Undo_CanExecute(object sender, CanExecuteRoutedEventArgs e) { e.CanExecute = _undo.Count > 0; e.Handled = true; }
