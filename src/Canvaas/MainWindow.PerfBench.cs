@@ -670,25 +670,52 @@ public partial class MainWindow
         };
 
         var sw = Stopwatch.StartNew();
-        var doc = await LoadPdfDocAsync(src, false);
+        var sizes = await Task.Run(() => GetPdfPageSizes(src));
         PerfDebug.Add("pdf-load-document", sw.Elapsed.TotalMilliseconds);
-        if (doc is null)
+        if (sizes is null || sizes.Count == 0)
         {
             File.AppendAllText(outPath, "PDF load failed\n");
             return;
         }
+        PerfDebug.Add("pdf-page-count", sizes.Count);
 
-        foreach (int width in new[] { 1200, 1700, 2200 })
+        foreach (int width in new[] { 900, 1200, 1700, 2200 })
         {
             for (int p = 0; p < 3; p++)
             {
                 int page = p;
                 var w = Stopwatch.StartNew();
-                var bmp = await RenderPdfPageAsync(src, page, width, false, CancellationToken.None);
+                var bmp = await Task.Run(() => RenderPdfPage(src, page, width, CancellationToken.None));
                 w.Stop();
                 PerfDebug.Add("pdf-render-w" + width, w.Elapsed.TotalMilliseconds);
                 if (bmp is null) File.AppendAllText(outPath, $"PDF render null width={width} page={page}\n");
+                if (width == 1700 && page == 0 && bmp is not null)
+                {
+                    // Colour sanity check: the test page has a light blue
+                    // rectangle (237, 245, 255) inside the white margin.
+                    var px = new byte[4];
+                    int sx = (int)(bmp.PixelWidth * 0.25), sy = (int)(bmp.PixelHeight * 0.25);
+                    bmp.CopyPixels(new Int32Rect(sx, sy, 1, 1), px, 4, 0);
+                    PerfDebug.Add("pdf-pixel-b", px[0]);
+                    PerfDebug.Add("pdf-pixel-g", px[1]);
+                    PerfDebug.Add("pdf-pixel-r", px[2]);
+                    PerfDebug.Add("pdf-pixel-a", px[3]);
+                    PerfDebug.Add("pdf-color-ok", (px[2] >= 230 && px[2] <= 242 && px[1] >= 240 && px[1] <= 250 && px[0] >= 250) ? 1 : 0);
+                }
             }
+        }
+
+        // Low-res preview + sharp pass, the path a newly opened page takes.
+        {
+            var w = Stopwatch.StartNew();
+            var preview = await Task.Run(() => RenderPdfPage(src, 1, PdfPreviewWidth, CancellationToken.None));
+            w.Stop();
+            PerfDebug.Add("pdf-preview-first-pass", w.Elapsed.TotalMilliseconds);
+            var w2 = Stopwatch.StartNew();
+            var sharp = await Task.Run(() => RenderPdfPage(src, 1, 1700, CancellationToken.None));
+            w2.Stop();
+            PerfDebug.Add("pdf-preview-sharp-pass", w2.Elapsed.TotalMilliseconds);
+            if (preview is null || sharp is null) File.AppendAllText(outPath, "PDF preview path failed\n");
         }
 
         // Disk cache write/read timing (same code the app uses).
@@ -696,7 +723,7 @@ public partial class MainWindow
         try { Directory.CreateDirectory(cacheDir); } catch { }
         for (int p = 0; p < 4; p++)
         {
-            var bmp = await RenderPdfPageAsync(src, p, 1700, false, CancellationToken.None);
+            var bmp = await Task.Run(() => RenderPdfPage(src, p, 1700, CancellationToken.None));
             if (bmp is null) continue;
             string path = Path.Combine(cacheDir, $"bench_p{p}_w1700.jpg");
             var w = Stopwatch.StartNew();
@@ -714,7 +741,7 @@ public partial class MainWindow
         var warm = Stopwatch.StartNew();
         for (int p = 0; p < 8; p++)
         {
-            var b = await RenderPdfPageAsync(src, p, 1700, false, CancellationToken.None);
+            var b = await Task.Run(() => RenderPdfPage(src, p, 1700, CancellationToken.None));
             if (b is null) break;
         }
         warm.Stop();

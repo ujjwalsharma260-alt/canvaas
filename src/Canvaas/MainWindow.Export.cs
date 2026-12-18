@@ -948,21 +948,13 @@ public partial class MainWindow
                 Bytes = pdfBytes,
                 Hash = ComputePdfHash(pdfBytes)
             };
-            var doc = await Task.Run(() => LoadPdfDocAsync(source, false));
-            if (doc is null || doc.PageCount == 0)
+            var sizes = await Task.Run(() => GetPdfPageSizes(source));
+            if (sizes is null || sizes.Count == 0)
             {
                 MessageBox.Show(this,
-                    "Could not read this PDF.\n\nYou need Windows 10 or later. If the PDF is protected with a password, remove the password first.",
+                    "Could not read this PDF.\n\nIf the PDF is protected with a password, remove the password first.",
                     "Insert PDF", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
-            }
-
-            // Page sizes only — no rasterisation yet.
-            var sizes = new List<(double W, double H)>((int)doc.PageCount);
-            for (uint i = 0; i < doc.PageCount; i++)
-            {
-                using var p = doc.GetPage(i);
-                sizes.Add((p.Size.Width, p.Size.Height));
             }
 
             _pdfSources[source.EntryName] = source;

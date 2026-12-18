@@ -9,8 +9,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using Windows.Data.Pdf;
-using Windows.Storage.Streams;
+using PdfRenderOptions = PDFtoImage.RenderOptions;
+using SkiaSharp;
 
 namespace Canvaas;
 
@@ -31,13 +31,6 @@ public partial class MainWindow
         public string EntryName = "";
         public string Hash = "";
         public byte[]? Bytes;
-
-        // Two independent documents: the background worker can never block
-        // the page the reader is waiting for.
-        public PdfDocument? Doc;
-        public readonly SemaphoreSlim Gate = new(1, 1);
-        public PdfDocument? WarmDoc;
-        public readonly SemaphoreSlim WarmGate = new(1, 1);
     }
 
     private sealed class PdfWarmJob
@@ -77,7 +70,6 @@ public partial class MainWindow
 
     // ------------------------------------------------------------- settings
     private int _pdfMaxRenderWidth = DefaultPdfRenderWidth;
-    private string? _pdfCacheBasePath;
 
     // ----------------------------------------------------------- background
     private readonly object _pdfWarmLock = new();
@@ -117,20 +109,15 @@ public partial class MainWindow
         => (string.IsNullOrEmpty(src.Hash) ? "nohash" : src.Hash)
            + "_p" + pageIndex.ToString("D4") + "_w" + width;
 
+    private const int PdfKeepRadius = 1;
+
+    // The disk cache always lives in the temp folder, keyed by the PDF's
+    // content hash + page + render width, so it is safe to share between
+    // notebooks and never leaves stray folders beside the user's files.
     private string PdfCacheDirectory()
     {
-        string? notebook = _pdfCacheBasePath ?? _currentPath;
-        try
-        {
-            if (!string.IsNullOrEmpty(notebook))
-            {
-                string? dir = Path.GetDirectoryName(notebook);
-                if (!string.IsNullOrEmpty(dir))
-                    return Path.Combine(dir, Path.GetFileNameWithoutExtension(notebook) + ".pdfcache");
-            }
-        }
-        catch { }
-        return Path.Combine(Path.GetTempPath(), "Canvaas", "pdfcache");
+        try { return Path.Combine(Path.GetTempPath(), "Canvaas", "pdfcache"); }
+        catch { return Path.Combine(".", "pdfcache"); }
     }
 
     private string PdfCacheFilePath(string key)
@@ -163,12 +150,10 @@ public partial class MainWindow
         _pdfWarmTotal = 0;
         _pdfWarmDone = 0;
         _pdfWarmAttempted.Clear();
-        _pdfCacheBasePath = null;
 
         foreach (var src in _pdfSources.Values)
         {
-            src.Doc = null;
-            src.WarmDoc = null;
+            src.Bytes = null;
         }
         _pdfSources.Clear();
         _pdfPageCache.Clear();
@@ -194,98 +179,82 @@ public partial class MainWindow
         _pdfWarmFinished = false;
     }
 
-    private static async Task<PdfDocument?> LoadPdfDocAsync(PdfPageSource src, bool warm)
+    // Page sizes only (no rasterisation) - used when a PDF is inserted.
+    // Returns null if the file is not a readable PDF.
+    private static List<(double W, double H)>? GetPdfPageSizes(PdfPageSource src)
     {
-        var existing = warm ? src.WarmDoc : src.Doc;
-        if (existing is not null) return existing;
         var bytes = src.Bytes;
         if (bytes is null || bytes.Length == 0) return null;
-
-        var ras = new InMemoryRandomAccessStream();
-        var writer = new DataWriter(ras);
         try
         {
-            writer.WriteBytes(bytes);
-            await writer.StoreAsync().AsTask().ConfigureAwait(false);
-            await writer.FlushAsync().AsTask().ConfigureAwait(false);
+            var sizes = PDFtoImage.Conversion.GetPageSizes(bytes);
+            if (sizes is null || sizes.Count == 0) return null;
+            var result = new List<(double W, double H)>(sizes.Count);
+            foreach (var s in sizes) result.Add((s.Width, s.Height));
+            return result;
         }
-        finally
-        {
-            try { writer.DetachStream(); } catch { }
-            writer.Dispose();
-        }
-        ras.Seek(0);
-        var doc = await PdfDocument.LoadFromStreamAsync(ras).AsTask().ConfigureAwait(false);
-        if (warm) src.WarmDoc = doc;
-        else src.Doc = doc;
-        return doc;
+        catch { return null; }
     }
 
     // =====================================================================
-    // Render one page (always call from a worker / Task.Run)
+    // Render one page with PDFium (always call from a worker / Task.Run).
+    // PDFium is much faster than Windows.Data.Pdf (25 ms vs 190 ms for a
+    // 1700 px vector page) and is serialised internally by PDFtoImage, so
+    // the foreground and background renders can call this safely without
+    // any per-document locks here.
     // =====================================================================
-    private static async Task<BitmapSource?> RenderPdfPageAsync(
-        PdfPageSource src, int pageIndex, int width, bool warm, CancellationToken ct)
+    private static BitmapSource? RenderPdfPage(
+        PdfPageSource src, int pageIndex, int width, CancellationToken ct)
     {
-        var gate = warm ? src.WarmGate : src.Gate;
+        if (ct.IsCancellationRequested) return null;
+        var bytes = src.Bytes;
+        if (bytes is null || bytes.Length == 0 || pageIndex < 0) return null;
         try
         {
-            await gate.WaitAsync(ct).ConfigureAwait(false);
+            int clamped = Math.Clamp(width, 200, 4000);
+            var options = new PdfRenderOptions(
+                Width: clamped, WithAspectRatio: true, BackgroundColor: SKColors.White);
+#if DEBUG
+            var perfRender = System.Diagnostics.Stopwatch.StartNew();
+#endif
+            using var sk = PDFtoImage.Conversion.ToImage(bytes, pageIndex, null, options);
+#if DEBUG
+            perfRender.Stop();
+            PerfDebug.Add("pdf-pdfium-render-w" + clamped, perfRender.Elapsed.TotalMilliseconds);
+#endif
+            if (ct.IsCancellationRequested || sk.Width <= 0 || sk.Height <= 0) return null;
+            if (sk.Width > 4000 || sk.Height > 8000) return null;
+
+            SKBitmap? converted = null;
+            SKBitmap source = sk;
+            if (sk.ColorType != SKColorType.Bgra8888)
+            {
+                converted = sk.Copy(SKColorType.Bgra8888);
+                if (converted is null) return null;
+                source = converted;
+            }
             try
             {
-                if (ct.IsCancellationRequested) return null;
-                var doc = await LoadPdfDocAsync(src, warm).ConfigureAwait(false);
-                if (doc is null || doc.PageCount == 0) return null;
-                if (pageIndex < 0 || pageIndex >= doc.PageCount) return null;
-
-                using var page = doc.GetPage((uint)pageIndex);
-                using var stream = new InMemoryRandomAccessStream();
-                var options = new PdfPageRenderOptions
-                {
-                    DestinationWidth = (uint)Math.Clamp(width, 200, 4000),
-                    BackgroundColor = global::Windows.UI.Color.FromArgb(255, 255, 255, 255)
-                };
 #if DEBUG
-                var perfRender = System.Diagnostics.Stopwatch.StartNew();
+                var perfConvert = System.Diagnostics.Stopwatch.StartNew();
 #endif
-                await page.RenderToStreamAsync(stream, options).AsTask().ConfigureAwait(false);
-#if DEBUG
-                perfRender.Stop();
-                PerfDebug.Add("pdf-winrt-render-w" + width, perfRender.Elapsed.TotalMilliseconds);
-#endif
-                if (ct.IsCancellationRequested) return null;
-
-                using var input = stream.GetInputStreamAt(0);
-                using var reader = new DataReader(input);
-                await reader.LoadAsync((uint)stream.Size).AsTask().ConfigureAwait(false);
-                var bytes = new byte[stream.Size];
-                reader.ReadBytes(bytes);
-
-                // Decode + freeze away from the UI thread.
-#if DEBUG
-                var perfDecode = System.Diagnostics.Stopwatch.StartNew();
-#endif
-                var bmp = new BitmapImage();
-                bmp.BeginInit();
-                bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.StreamSource = new MemoryStream(bytes);
-                bmp.EndInit();
+                int w = source.Width, h = source.Height, stride = source.RowBytes;
+                var pixels = source.GetPixels();
+                if (pixels == IntPtr.Zero) return null;
+                // SKBitmap is BGRA premultiplied (white paper = opaque); copy
+                // the pixels straight into a frozen WPF bitmap.
+                var bmp = BitmapSource.Create(
+                    w, h, 96, 96, PixelFormats.Pbgra32, null, pixels, stride * h, stride);
                 bmp.Freeze();
 #if DEBUG
-                perfDecode.Stop();
-                PerfDebug.Add("pdf-decode", perfDecode.Elapsed.TotalMilliseconds);
+                perfConvert.Stop();
+                PerfDebug.Add("pdf-pdfium-to-wpf", perfConvert.Elapsed.TotalMilliseconds);
 #endif
                 return bmp;
             }
-            finally
-            {
-                gate.Release();
-            }
+            finally { converted?.Dispose(); }
         }
-        catch
-        {
-            return null;
-        }
+        catch { return null; }
     }
 
     // =====================================================================
@@ -394,6 +363,10 @@ public partial class MainWindow
     private int PdfWarmWidth()
         => Math.Clamp(_pdfMaxRenderWidth, 1200, PdfMaxRenderWidth);
 
+    // A fast, small first pass (~12 ms) so a page shows its content almost
+    // immediately; the sharp pass follows right behind it.
+    private const int PdfPreviewWidth = 900;
+
     private int DesiredPdfRenderWidth(NotebookPage page)
     {
         double dpi = 1.0;
@@ -447,16 +420,47 @@ public partial class MainWindow
 
             // Cache hit: a few milliseconds instead of re-processing.
             var bmp = await Task.Run(() => TryReadPdfDiskCache(path));
+            bool rendered = false;
             if (bmp is null)
             {
-                bmp = await Task.Run(() => RenderPdfPageAsync(src, page.PdfPageIndex, width, false, CancellationToken.None));
-                if (bmp is not null) await Task.Run(() => WritePdfDiskCache(path, bmp));
+                rendered = true;
+
+                // Low-res first: quick preview of the page content while the
+                // sharp render is still running.
+                int previewWidth = Math.Min(width, PdfPreviewWidth);
+                if (previewWidth < width)
+                {
+                    var preview = await Task.Run(() =>
+                        RenderPdfPage(src, page.PdfPageIndex, previewWidth, CancellationToken.None));
+                    if (preview is not null && page.PdfRenderToken == token &&
+                        page.PdfEntry is not null &&
+                        _pdfSources.TryGetValue(page.PdfEntry, out var livePrev) &&
+                        ReferenceEquals(livePrev, src) &&
+                        page.PdfImage is not null &&
+                        (IsPdfPlaceholder(page.PdfImage) || page.PdfRenderedWidth < previewWidth))
+                    {
+                        page.PdfImage.Source = preview;
+                        page.PdfRenderedWidth = previewWidth;
+                    }
+                }
+
+                // Then the sharp render for the current zoom.
+                bmp = await Task.Run(() =>
+                    RenderPdfPage(src, page.PdfPageIndex, width, CancellationToken.None));
             }
             if (bmp is null) return;
             if (page.PdfRenderToken != token) return;
             if (page.PdfEntry is null || !_pdfSources.TryGetValue(page.PdfEntry, out var live) || !ReferenceEquals(live, src)) return;
 
             ApplyPdfBitmap(page, key, bmp, width, true);
+
+            // Save the sharp page to the disk cache after it is already on
+            // screen, so the JPEG encode is never part of the wait.
+            if (rendered)
+            {
+                var sharp = bmp;
+                _ = Task.Run(() => WritePdfDiskCache(path, sharp));
+            }
         }
         finally
         {
@@ -482,7 +486,7 @@ public partial class MainWindow
     private bool IsPdfPageNearCurrent(NotebookPage page)
     {
         int i = _pages.IndexOf(page);
-        return i >= 0 && Math.Abs(i - _currentPageIndex) <= 2;
+        return i >= 0 && Math.Abs(i - _currentPageIndex) <= PdfKeepRadius;
     }
 
     // Zooming re-rasterises only the visible page, once the gesture settles.
@@ -535,7 +539,7 @@ public partial class MainWindow
     {
         for (int i = 0; i < _pages.Count; i++)
         {
-            if (Math.Abs(i - _currentPageIndex) <= 2) continue;
+            if (Math.Abs(i - _currentPageIndex) <= PdfKeepRadius) continue;
             var p = _pages[i];
             if (p.PdfImage is null) continue;
             if (!IsPdfPlaceholder(p.PdfImage)) p.PdfImage.Source = PdfPlaceholder;
@@ -714,8 +718,7 @@ public partial class MainWindow
                 catch { }
 
                 string cachePath = PdfCacheFilePath(j.Key);
-                var bmp = RenderPdfPageAsync(j.Source, j.Page.PdfPageIndex, j.Width, true, ct)
-                    .GetAwaiter().GetResult();
+                var bmp = RenderPdfPage(j.Source, j.Page.PdfPageIndex, j.Width, ct);
                 if (bmp is null) continue;
                 if (ct.IsCancellationRequested) return;
                 WritePdfDiskCache(cachePath, bmp);
@@ -770,7 +773,7 @@ public partial class MainWindow
             bmp = TryReadPdfDiskCache(path);
             if (bmp is null)
             {
-                bmp = Task.Run(() => RenderPdfPageAsync(src, page.PdfPageIndex, width, false, CancellationToken.None))
+                bmp = Task.Run(() => RenderPdfPage(src, page.PdfPageIndex, width, CancellationToken.None))
                     .GetAwaiter().GetResult();
                 if (bmp is not null) WritePdfDiskCache(path, bmp);
             }

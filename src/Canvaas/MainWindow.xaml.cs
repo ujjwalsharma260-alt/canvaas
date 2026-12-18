@@ -5574,7 +5574,6 @@ public partial class MainWindow : Window
         try
         {
             ResetPdfSources();
-            _pdfCacheBasePath = path; // cache folder belongs to the file being opened
             using var fileStream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             using var zip = new ZipArchive(fileStream, ZipArchiveMode.Read);
             var manifestEntry = zip.GetEntry(ManifestEntryName) ?? throw new InvalidDataException("Not a Canvaas note.");
@@ -5638,7 +5637,6 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            _pdfCacheBasePath = null;
             MessageBox.Show(this, "Could not open.\n\n" + ex.Message, "Open failed", MessageBoxButton.OK, MessageBoxImage.Error);
             return false;
         }
@@ -5647,7 +5645,6 @@ public partial class MainWindow : Window
         _currentPageIndex = loadedCurrentPage;
         LoadCurrentPageIntoCanvas();
         _currentPath = path;
-        _pdfCacheBasePath = null;
         _dirty = false;
         UpdateTitle();
         StatusText.Text = $"Opened: {path}";

@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <PackageReference Include="System.Drawing.Common" version="9.0.0" />
+    <PackageReference Include="PDFtoImage" Version="6.0.0" />
     <Resource Include="crumpled.jpg" />
     <Resource Include="canvaas-icon.ico" />
   </ItemGroup>
