@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
@@ -453,6 +454,9 @@ public partial class MainWindow : Window
                     ApplyWatermarkSettings();
                     ApplyWatermarkPopupSettings();
                     PositionColorSquare();
+#if DEBUG
+                    if (s_perfBenchOutPath is null)
+#endif
                     CheckForCrashRecovery();
 
                     // Fullscreen geometry is already applied in OnSourceInitialized
@@ -467,6 +471,10 @@ public partial class MainWindow : Window
                         _currentLibraryEntry = EnsureLibraryEntryForPath(App.StartupFilePath);
                         App.StartupFilePath = null;
                     }
+#if DEBUG
+                    if (s_perfBenchOutPath is not null)
+                        _ = RunPerfBenchAsync(s_perfBenchOutPath);
+#endif
                 }), DispatcherPriority.Loaded);
             }), DispatcherPriority.ApplicationIdle);
         };
@@ -500,6 +508,9 @@ public partial class MainWindow : Window
 
         InitLibrary();
         InitBars();
+#if DEBUG
+        if (s_perfBenchOutPath is null)
+#endif
         InitAutosave();
         UpdateTitle();
     }
@@ -3621,10 +3632,16 @@ public partial class MainWindow : Window
 
         if (_panning)
         {
+#if DEBUG
+            var perfPan = Stopwatch.StartNew();
+#endif
             _viewPanX = _panStartPanX + (screenPt.X - _panStart.X);
             _viewPanY = _panStartPanY + (screenPt.Y - _panStart.Y);
             if (ViewTransform is not null)
                 ViewTransform.Matrix = new Matrix(_viewZoom, 0, 0, _viewZoom, _viewPanX, _viewPanY);
+#if DEBUG
+            PerfDebug.Add("pan-move-handler", perfPan.Elapsed.TotalMilliseconds);
+#endif
             e.Handled = true;
             return;
         }
@@ -3639,8 +3656,14 @@ public partial class MainWindow : Window
 
         if (_draggingSelection)
         {
+#if DEBUG
+            var perfDrag = Stopwatch.StartNew();
+#endif
             var worldPt = ScreenToWorld(screenPt);
             UpdateSelectionDrag(worldPt.X - _dragStartWorld.X, worldPt.Y - _dragStartWorld.Y);
+#if DEBUG
+            PerfDebug.Add("lasso-drag-handler", perfDrag.Elapsed.TotalMilliseconds);
+#endif
             e.Handled = true;
         }
     }
@@ -5196,6 +5219,9 @@ public partial class MainWindow : Window
     // =====================================================================
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
+#if DEBUG
+        if (s_perfBenchOutPath is not null) { StopPdfWarmWorker(); return; }
+#endif
         StopPdfWarmWorker();
         // Save the current notebook if dirty (auto-save on close)
         if (_dirty && _currentPath is not null)

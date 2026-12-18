@@ -245,7 +245,14 @@ public partial class MainWindow
                     DestinationWidth = (uint)Math.Clamp(width, 200, 4000),
                     BackgroundColor = global::Windows.UI.Color.FromArgb(255, 255, 255, 255)
                 };
+#if DEBUG
+                var perfRender = System.Diagnostics.Stopwatch.StartNew();
+#endif
                 await page.RenderToStreamAsync(stream, options).AsTask().ConfigureAwait(false);
+#if DEBUG
+                perfRender.Stop();
+                PerfDebug.Add("pdf-winrt-render-w" + width, perfRender.Elapsed.TotalMilliseconds);
+#endif
                 if (ct.IsCancellationRequested) return null;
 
                 using var input = stream.GetInputStreamAt(0);
@@ -255,12 +262,19 @@ public partial class MainWindow
                 reader.ReadBytes(bytes);
 
                 // Decode + freeze away from the UI thread.
+#if DEBUG
+                var perfDecode = System.Diagnostics.Stopwatch.StartNew();
+#endif
                 var bmp = new BitmapImage();
                 bmp.BeginInit();
                 bmp.CacheOption = BitmapCacheOption.OnLoad;
                 bmp.StreamSource = new MemoryStream(bytes);
                 bmp.EndInit();
                 bmp.Freeze();
+#if DEBUG
+                perfDecode.Stop();
+                PerfDebug.Add("pdf-decode", perfDecode.Elapsed.TotalMilliseconds);
+#endif
                 return bmp;
             }
             finally
