@@ -5183,7 +5183,7 @@ public partial class MainWindow : Window
         // finished strokes use far fewer points while looking the same.
         if (outPts.Count > 3)
         {
-            var simplified = SimplifyStrokePoints(outPts, 0.35);
+            var simplified = SimplifyStrokePoints(outPts, 0.2);
             if (simplified.Count >= 2) outPts = simplified;
         }
 
