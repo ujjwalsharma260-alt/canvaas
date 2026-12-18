@@ -63,6 +63,97 @@ public partial class MainWindow
         return bytes;
     }
 
+    // Pictures are shown on screen as a smaller copy (fast to draw and light in
+    // memory), while PngCache keeps the original full-resolution PNG bytes for
+    // saving and PDF export.
+    private const int MinDisplayImagePixels = 1000;
+    private const int MaxDisplayImagePixels = 2000;
+
+    private static int DisplayImageTargetFor(double width, double height)
+    {
+        double maxDim = Math.Max(width, height);
+        if (maxDim <= 0) maxDim = 400;
+        int target = (int)Math.Ceiling(maxDim * 2.5);
+        return Math.Clamp(target, MinDisplayImagePixels, MaxDisplayImagePixels);
+    }
+
+    private static (int Width, int Height) ReadImagePixelSize(Stream stream)
+    {
+        try
+        {
+            long pos = stream.CanSeek ? stream.Position : 0;
+            if (stream.CanSeek) stream.Position = 0;
+            var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+            int w = decoder.Frames.Count > 0 ? decoder.Frames[0].PixelWidth : 0;
+            int h = decoder.Frames.Count > 0 ? decoder.Frames[0].PixelHeight : 0;
+            if (stream.CanSeek) stream.Position = pos;
+            return (w, h);
+        }
+        catch { return (0, 0); }
+    }
+
+    private static BitmapSource LoadImageFromStream(Stream stream, int targetLongSide, out int origW, out int origH)
+    {
+        var size = ReadImagePixelSize(stream);
+        origW = size.Width;
+        origH = size.Height;
+        if (stream.CanSeek) stream.Position = 0;
+        var bmp = new BitmapImage();
+        bmp.BeginInit();
+        bmp.CacheOption = BitmapCacheOption.OnLoad;
+        bmp.StreamSource = stream;
+        int longSide = Math.Max(origW, origH);
+        if (targetLongSide > 0 && longSide > targetLongSide)
+        {
+            if (origW >= origH) bmp.DecodePixelWidth = targetLongSide;
+            else bmp.DecodePixelHeight = targetLongSide;
+        }
+        bmp.EndInit();
+        bmp.Freeze();
+        return bmp;
+    }
+
+    private static BitmapSource DownscaleBitmapSource(BitmapSource source, int targetLongSide)
+    {
+        int w = source.PixelWidth, h = source.PixelHeight;
+        int longSide = Math.Max(w, h);
+        if (longSide <= targetLongSide || longSide <= 0) return source;
+        double f = (double)targetLongSide / longSide;
+        int tw = Math.Max(1, (int)Math.Round(w * f));
+        int th = Math.Max(1, (int)Math.Round(h * f));
+        var dv = new DrawingVisual();
+        using (var dc = dv.RenderOpen())
+        {
+            RenderOptions.SetBitmapScalingMode(dv, BitmapScalingMode.HighQuality);
+            dc.DrawImage(source, new Rect(0, 0, tw, th));
+        }
+        var rtb = new RenderTargetBitmap(tw, th, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(dv);
+        rtb.Freeze();
+        return rtb;
+    }
+
+    // PDF export embeds the original full-resolution picture when it is known.
+    private static BitmapSource GetOriginalImageForPdf(BitmapSource display)
+    {
+        if (PngCache.TryGetValue(display, out var bytes) && bytes is { Length: > 0 })
+        {
+            try
+            {
+                using var ms = new MemoryStream(bytes, writable: false);
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.StreamSource = ms;
+                bmp.EndInit();
+                bmp.Freeze();
+                return bmp;
+            }
+            catch { }
+        }
+        return display;
+    }
+
     private List<ElementManifest> BuildElementManifests(NotebookPage page, int pageIndex, Dictionary<string, byte[]> blobs)
     {
         var list = new List<ElementManifest>();
@@ -175,19 +266,18 @@ public partial class MainWindow
                 if (entry is null) continue;
                 using var ms = new MemoryStream();
                 using (var es = entry.Open()) es.CopyTo(ms);
-                ms.Position = 0;
-                var bmp = new BitmapImage();
-                bmp.BeginInit();
-                bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.StreamSource = ms;
-                bmp.EndInit();
-                bmp.Freeze();
-                PngCache.AddOrUpdate(bmp, ms.ToArray());
+                var originalBytes = ms.ToArray();
+                int targetPx = DisplayImageTargetFor(m.Width, m.Height);
+                int origW, origH;
+                BitmapSource bmp;
+                using (var decodeMs = new MemoryStream(originalBytes, writable: false))
+                    bmp = LoadImageFromStream(decodeMs, targetPx, out origW, out origH);
+                PngCache.AddOrUpdate(bmp, originalBytes);
                 var img = new Image
                 {
                     Source = bmp,
-                    Width = m.Width > 0 ? m.Width : bmp.PixelWidth,
-                    Height = m.Height > 0 ? m.Height : bmp.PixelHeight,
+                    Width = m.Width > 0 ? m.Width : (origW > 0 ? origW : bmp.PixelWidth),
+                    Height = m.Height > 0 ? m.Height : (origH > 0 ? origH : bmp.PixelHeight),
                     Stretch = Stretch.Uniform
                 };
                 InkCanvas.SetLeft(img, m.Left);
@@ -578,8 +668,9 @@ public partial class MainWindow
             {
                 if (el is not FrameworkElement fe) continue;
                 var r = ElementRect(fe);
-                if (fe is Image img && img.Source is BitmapSource bs)
+                if (fe is Image img && img.Source is BitmapSource displayBs)
                 {
+                    var bs = GetOriginalImageForPdf(displayBs);
                     var fit = FitUniform(bs.PixelWidth, bs.PixelHeight, r);
                     int obj = PdfAddImage(doc, bs);
                     string name = "Im" + imgRes.Count;

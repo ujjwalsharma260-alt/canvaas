@@ -61,6 +61,9 @@ public partial class MainWindow
             File.AppendAllText(outPath, info + Environment.NewLine, Encoding.UTF8);
             PerfDebug.Add("env-cores", Environment.ProcessorCount);
 
+            MeasureStrokeOptimization();
+            await MeasureImageMicroAsync();
+
             SetupPerfPage();
             SetPerfView(0, 0, 1.0);
             await NextFrameAsync();
@@ -84,6 +87,108 @@ public partial class MainWindow
         {
             try { Application.Current.Shutdown(0); } catch { Environment.Exit(0); }
         }
+    }
+
+    private void MeasureStrokeOptimization()
+    {
+        if (InkArea is null) return;
+        var raw = new StylusPointCollection();
+        for (int i = 0; i < 160; i++)
+        {
+            double t = i / 159.0;
+            double x = 100 + t * 400;
+            double y = 300 + 60 * Math.Sin(t * Math.PI * 4) + 15 * Math.Sin(t * Math.PI * 17);
+            raw.Add(new StylusPoint((float)x, (float)y, 0.5f));
+        }
+        var da = new DrawingAttributes { Width = 2.5, Height = 2.5, FitToCurve = false };
+        var stroke = new Stroke(raw, da);
+        int oldCount = EstimateOldSmoothedPointCount(raw);
+        _applyingHistory = true;
+        InkArea.Strokes.Add(stroke);
+        _applyingHistory = false;
+        var sw = Stopwatch.StartNew();
+        SmoothCompletedStroke(stroke);
+        sw.Stop();
+        int newCount = 0;
+        foreach (var s in InkArea.Strokes)
+            if (s.DrawingAttributes.Width == 2.5 && s.StylusPoints.Count > 0 && Math.Abs(s.StylusPoints[0].X - 100) < 1)
+                newCount = s.StylusPoints.Count;
+        PerfDebug.Add("stroke-raw-points", raw.Count);
+        PerfDebug.Add("stroke-old-smoothed-points", oldCount);
+        PerfDebug.Add("stroke-new-smoothed-points", newCount);
+        PerfDebug.Add("stroke-smooth-ms", sw.Elapsed.TotalMilliseconds);
+        _applyingHistory = true;
+        InkArea.Strokes.Clear();
+        _applyingHistory = false;
+        _undo.Clear();
+        _redo.Clear();
+    }
+
+    // Same math as the old SmoothCompletedStroke densifier, only counting points.
+    private static int EstimateOldSmoothedPointCount(StylusPointCollection pts)
+    {
+        int n = pts.Count;
+        if (n < 3) return n;
+        var rawX = new double[n]; var rawY = new double[n];
+        for (int i = 0; i < n; i++) { rawX[i] = pts[i].X; rawY[i] = pts[i].Y; }
+        var sx = new double[n]; var sy = new double[n];
+        sx[0] = rawX[0]; sy[0] = rawY[0];
+        sx[n - 1] = rawX[n - 1]; sy[n - 1] = rawY[n - 1];
+        for (int i = 1; i < n - 1; i++)
+        {
+            sx[i] = (rawX[i - 1] + rawX[i] + rawX[i + 1]) / 3.0;
+            sy[i] = (rawY[i - 1] + rawY[i] + rawY[i + 1]) / 3.0;
+        }
+        int count = 1;
+        for (int i = 0; i < n - 1; i++)
+        {
+            double dx = sx[i + 1] - sx[i], dy = sy[i + 1] - sy[i];
+            double segLen = Math.Sqrt(dx * dx + dy * dy);
+            int subdiv = Math.Max(1, (int)Math.Ceiling(segLen / 1.2));
+            if (subdiv > 500) subdiv = 500;
+            count += subdiv;
+            if (count >= 6000) { count = 6000; break; }
+        }
+        return count;
+    }
+
+    private async Task MeasureImageMicroAsync()
+    {
+        await Task.Yield();
+        var big = CreatePerfBitmap(3000, 2000, 777);
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(big));
+        using var msOut = new MemoryStream();
+        enc.Save(msOut);
+        byte[] png = msOut.ToArray();
+        PerfDebug.Add("image-png-kilobytes", png.Length / 1024.0);
+
+        var sw = Stopwatch.StartNew();
+        var full = new BitmapImage();
+        full.BeginInit();
+        full.CacheOption = BitmapCacheOption.OnLoad;
+        full.StreamSource = new MemoryStream(png);
+        full.EndInit();
+        full.Freeze();
+        sw.Stop();
+        PerfDebug.Add("image-full-decode-ms", sw.Elapsed.TotalMilliseconds);
+
+        int target = DisplayImageTargetFor(400, 400);
+        int ow, oh;
+        BitmapSource display;
+        sw.Restart();
+        using (var ms = new MemoryStream(png, writable: false))
+            display = LoadImageFromStream(ms, target, out ow, out oh);
+        sw.Stop();
+        PerfDebug.Add("image-display-decode-ms", sw.Elapsed.TotalMilliseconds);
+        PerfDebug.Add("image-full-width", full.PixelWidth);
+        PerfDebug.Add("image-display-width", display.PixelWidth);
+        PerfDebug.Add("image-full-megapixels", full.PixelWidth * full.PixelHeight / 1_000_000.0);
+        PerfDebug.Add("image-display-megapixels", display.PixelWidth * display.PixelHeight / 1_000_000.0);
+
+        PngCache.AddOrUpdate(display, png);
+        var again = EncodePng(display);
+        PerfDebug.Add("image-save-keeps-original", again.Length == png.Length ? 1 : 0);
     }
 
     private void SetPerfView(double panX, double panY, double zoom)
