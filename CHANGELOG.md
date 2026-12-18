@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.5.8
+
+### Changed
+- **Smoother lasso dragging.** Dragging a large selected area now moves a single snapshot bitmap instead of redrawing every selected stroke and picture on each move. The move is recorded as one undo step. In the benchmark, drag input dropped from ~0.7–0.9 ms to ~0.13–0.16 ms, and undo entries from 7 to 1.
+- **Lighter hand panning.** While panning, the page is cached as a bitmap and scaled at lower quality during movement; sharp quality returns ~200 ms after you stop. Real feel still needs a hand test on the laptop.
+- **Lighter finished ink.** Completed strokes drop unnecessary points (test: 160 → 100 points) with the same appearance. Stroke smoothing takes ~6–8 ms on the test stroke.
+- **Lighter large pictures.** Big inserted photos are shown at a smaller screen copy (test: 0.67 MP instead of 6 MP), while the original full-quality PNG is kept for saving and PDF export. Saved files keep original quality.
+- **Faster lasso hit-testing.** Strokes are indexed in a spatial grid, so lasso selection only checks nearby strokes. Finding lasso candidates dropped from ~3.2 ms to ~0.2 ms for a small lasso; the overall lasso action is still mostly WPF's own selection work.
+
+### Fixed
+- **Much faster PDF page rendering.** PDF pages now use the PDFium engine instead of Windows' built-in PDF renderer. A 1700 px page went from ~184–200 ms to ~21–26 ms; warming 8 pages went from ~1.6–2.0 s to ~0.23–0.25 s.
+- **Faster PDF opening and scrolling.** Unloaded pages show a quick 900 px preview first, then sharpen; only the current page ±1 stays attached in memory. Rendered pages are cached in `%TEMP%\Canvaas\pdfcache` instead of beside the notebook.
+
+### Changed (autosave)
+- **Autosave no longer competes with the pen.** It runs at background priority, waits until editing has been quiet for ~3 s, skips unchanged work, and writes/flushes on a dedicated low-priority worker. UI snapshot time on the heavy test page dropped from ~435 ms to ~23 ms; a saved test file re-opened with all 2000 strokes intact.
+
+### Not included
+- Startup precompilation (`ReadyToRun`/`TieredPGO`) was removed at the user's request.
+- Static-layer caching was deliberately skipped to avoid risky changes to how ink and elements are stored.
+
 ## v0.5.7
 
 ### Changed
