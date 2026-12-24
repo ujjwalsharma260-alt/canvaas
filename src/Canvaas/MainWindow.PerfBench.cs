@@ -124,6 +124,38 @@ public partial class MainWindow
         _applyingHistory = false;
         _undo.Clear();
         _redo.Clear();
+
+        // High-zoom check: a small on-screen circle drawn at 4000% must keep
+        // enough points to stay a smooth curve rather than a polygon.
+        double savedZoom = _viewZoom;
+        _viewZoom = 40.0;
+        var circleRaw = new StylusPointCollection();
+        const int circleSamples = 64;
+        const double cx = 900, cy = 900, radius = 5.0; // 400 screen px across at 40x
+        for (int i = 0; i < circleSamples; i++)
+        {
+            double t = 2.0 * Math.PI * i / circleSamples;
+            circleRaw.Add(new StylusPoint((float)(cx + radius * Math.Cos(t)), (float)(cy + radius * Math.Sin(t)), 0.5f));
+        }
+        var circleStroke = new Stroke(circleRaw, da);
+        _applyingHistory = true;
+        InkArea.Strokes.Add(circleStroke);
+        _applyingHistory = false;
+        var swHi = Stopwatch.StartNew();
+        SmoothCompletedStroke(circleStroke);
+        swHi.Stop();
+        int circleNewCount = 0;
+        foreach (var s in InkArea.Strokes)
+            if (s.StylusPoints.Count > 0 && Math.Abs(s.StylusPoints[0].X - (cx + radius)) < 1)
+                circleNewCount = s.StylusPoints.Count;
+        _viewZoom = savedZoom;
+        PerfDebug.Add("stroke-hizoom-points", circleNewCount);
+        PerfDebug.Add("stroke-hizoom-ms", swHi.Elapsed.TotalMilliseconds);
+        _applyingHistory = true;
+        InkArea.Strokes.Clear();
+        _applyingHistory = false;
+        _undo.Clear();
+        _redo.Clear();
     }
 
     // Same math as the old SmoothCompletedStroke densifier, only counting points.

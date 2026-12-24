@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.5.9
+
+### Fixed
+- **Curves stay smooth at every zoom level.** Finished strokes no longer drop points that define curves and small handwriting. Before, points within 0.2 drawing units of a straight line were removed; at 4000% zoom that is 8 screen pixels, which flattened circles into pentagons/squares and made small letters lose shape or seem to vanish. New strokes keep the full smoothed curve (test stroke: 100 → 741 points; smoothing still ~5–8 ms).
+- **Writing at high zoom keeps full detail.** Stroke smoothing now samples about every 1.2 screen pixels at the zoom where the stroke is drawn, instead of a fixed 1.2 drawing-unit step. Benchmark: a 400 screen-pixel circle drawn at 4000% keeps 1,072 points (`stroke-hizoom-points=1072`) and smooths in ~2.2 ms.
+
+### Not changed
+- Existing strokes already saved after v0.5.8 keep the points they already have; the fix applies to newly finished strokes.
+- Maximum zoom remains 4000%.
+
 ## v0.5.8
 
 ### Changed

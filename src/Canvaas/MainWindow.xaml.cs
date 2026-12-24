@@ -5149,7 +5149,11 @@ public partial class MainWindow : Window
             sp[i] = sumP / 3f;
         }
 
-        const double step = 1.2;
+        // Follow the screen, not fixed world units: at high zoom one world
+        // unit is many screen pixels, so a fixed world-space step turns curves
+        // into straight segments. Sample about every 1.2 screen pixels at the
+        // zoom this stroke was drawn at (and 1.2 world units when zoomed out).
+        double step = 1.2 / Math.Max(1.0, _viewZoom);
         const int maxOut = 6000;
         var outPts = new StylusPointCollection();
         outPts.Add(new StylusPoint((float)sx[0], (float)sy[0], Clamp01(sp[0])));
@@ -5178,15 +5182,6 @@ public partial class MainWindow : Window
             if (outPts.Count >= maxOut) break;
         }
 
-        // The curve is now a dense polyline (one point every 1.2 px). Drop
-        // points that lie within a third of a pixel of their neighbours so
-        // finished strokes use far fewer points while looking the same.
-        if (outPts.Count > 3)
-        {
-            var simplified = SimplifyStrokePoints(outPts, 0.2);
-            if (simplified.Count >= 2) outPts = simplified;
-        }
-
         var da = original.DrawingAttributes.Clone();
         da.FitToCurve = false;
         var smoothed = new Stroke(outPts, da);
@@ -5196,55 +5191,6 @@ public partial class MainWindow : Window
         try { InkArea.Strokes.RemoveAt(idx); InkArea.Strokes.Insert(idx, smoothed); }
         finally { _applyingHistory = false; }
         ReplaceStrokeInUndoStack(original, smoothed);
-    }
-
-    // Ramer-Douglas-Peucker point reduction (iterative, so very long strokes
-    // cannot overflow the call stack).
-    private static StylusPointCollection SimplifyStrokePoints(StylusPointCollection pts, double tolerance)
-    {
-        int n = pts.Count;
-        if (n <= 2) return pts;
-        bool[] keep = new bool[n];
-        keep[0] = true;
-        keep[n - 1] = true;
-        double tol2 = tolerance * tolerance;
-        var stack = new Stack<(int Start, int End)>();
-        stack.Push((0, n - 1));
-        while (stack.Count > 0)
-        {
-            var (start, end) = stack.Pop();
-            if (end - start <= 1) continue;
-            double x1 = pts[start].X, y1 = pts[start].Y;
-            double x2 = pts[end].X, y2 = pts[end].Y;
-            double dx = x2 - x1, dy = y2 - y1;
-            double segLen2 = dx * dx + dy * dy;
-            double maxDist2 = -1;
-            int maxIndex = -1;
-            for (int i = start + 1; i < end; i++)
-            {
-                double px = pts[i].X - x1, py = pts[i].Y - y1;
-                double d2;
-                if (segLen2 < 1e-12) d2 = px * px + py * py;
-                else
-                {
-                    double t = (px * dx + py * dy) / segLen2;
-                    if (t < 0) t = 0; else if (t > 1) t = 1;
-                    double ex = px - dx * t, ey = py - dy * t;
-                    d2 = ex * ex + ey * ey;
-                }
-                if (d2 > maxDist2) { maxDist2 = d2; maxIndex = i; }
-            }
-            if (maxDist2 > tol2 && maxIndex > start && maxIndex < end)
-            {
-                keep[maxIndex] = true;
-                stack.Push((start, maxIndex));
-                stack.Push((maxIndex, end));
-            }
-        }
-        var result = new StylusPointCollection();
-        for (int i = 0; i < n; i++)
-            if (keep[i]) result.Add(pts[i]);
-        return result;
     }
 
     private void ReplaceStrokeInUndoStack(Stroke original, Stroke smoothed)

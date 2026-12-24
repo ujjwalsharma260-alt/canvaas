@@ -1,7 +1,7 @@
 # CANVAAS — FULL PROJECT CONTEXT (READ THIS FIRST)
 
 > **For any AI coding assistant:** this file is the single source of truth for the Canvaas project. Read all of it before changing anything. Keep it up to date: every ZIP/patch you deliver MUST include an updated copy of this file (sections 4, 5, 6, 10, 11 especially).
-> **Last updated:** 2026-12-18 by opencode (v0.5.8: performance pass Steps 0–6 — lasso drag bitmap, stroke simplification, image downscale, lasso grid, PDFium, background autosave). Update this line every time.
+> **Last updated:** 2026-12-24 by opencode (v0.5.9: removed stroke point-dropping cleanup; zoom-aware smoothing step for high-zoom writing). Update this line every time.
 
 ---
 
@@ -62,6 +62,8 @@ Known trade-offs / risks to keep in mind:
 ---
 
 ## 5. Current status (UPDATE THIS)
+
+- **2026-12-24 (v0.5.9):** Fixed the writing regression introduced by Step 3's RDP stroke simplification. Root cause: `SmoothCompletedStroke` removed points within 0.2 drawing units of a straight line. At 100% zoom that is 0.2 px (invisible), but at the 4000% maximum zoom one drawing unit is 40 screen pixels, so 0.2 units = 8 px: circles flattened into pentagons/squares and small letter loops collapsed ("ink vanishing"). Also the Catmull-Rom densifier used a fixed 1.2 drawing-unit step, so strokes drawn while zoomed in were under-sampled. Fix in `MainWindow.xaml.cs`: removed the `SimplifyStrokePoints` RDP pass and its call entirely; `SmoothCompletedStroke` now uses `step = 1.2 / Math.Max(1.0, _viewZoom)` (about 1.2 screen pixels at the drawing zoom, 1.2 world units when zoomed out). Benchmark (`v059hi.txt`): normal test stroke 741 points (was 100 with RDP; old pre-Step-3 density was also 741), smoothing ~5.5–8.2 ms; synthetic 4000% benchmark circle (400 screen px across) keeps 1,072 points and smooths in ~2.2 ms (previously under-sampled + RDP-thinned to a polygon). Unchanged by user choice: old strokes already saved with v0.5.8 remain as-is (lost points cannot be restored), max zoom stays 4000% (`MaxZoom = 40.0`). Debug build 0 errors (7 pre-existing warnings); GitHub Actions builds artifact from `main`. **User hand test still needed:** write at 100%, zoom in to see smooth curves; draw a circle and write words at 4000%; check pen-up doesn't shift writing; verify pan/lasso still feel fast. Files changed: `MainWindow.xaml.cs`, `MainWindow.PerfBench.cs`, `Canvaas.csproj`, `CHANGELOG.md`, `CONTEXT.md`.
 
 - **2026-12-18 (v0.5.8, branch `perf-optimization`, Steps 0–6):** Performance pass for weak laptops, preserving all existing features. Verified on this i3 / 8 GB laptop with Debug benchmark and Release build/publish; **user hand-testing of the real UI is still needed**.
   - **Step 0 (`b679335`):** Debug-only `PerfDebug` timers (`--perf-bench <outfile>` harness).
